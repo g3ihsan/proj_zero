@@ -8,8 +8,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { CompanyModule } from './SuperUser/company.module';
 import { Role } from 'src/SuperAdmin/entity/role.entity';
 import { DashbordModule } from './Company/Dashboard/dashbord.module';
-import { ManagerdashboardModule } from './Company/Managers/Dashboard/managerdashboard.module';
-import { SupervisorsdashboardModule } from './Company/Supervisors/Dashboard/supervisorsdashboard.module';
+import { ManagerdashboardModule } from './Managers/Dashboard/managerdashboard.module';
+import { SupervisorsdashboardModule } from './SuperUser/Dashboard/supervisorsdashboard.module';
 import { PasswordResetToken } from '../entity/password-reset-token.entity';
 import { PasswordresetModule } from './passwordreset.module';
 

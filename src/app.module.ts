@@ -10,8 +10,8 @@ import { CompanyModule } from './SuperAdmin/module/SuperUser/company.module';
 import { ManagersModule } from './SuperAdmin/module/Company/Managers/managers.module';
 import { SupervisoursModule } from './SuperAdmin/module/Company/Supervisors/supervisors.module';
 import { DashbordModule } from './SuperAdmin/module/Company/Dashboard/dashbord.module';
-import { SupervisorsdashboardModule } from './SuperAdmin/module/Company/Supervisors/Dashboard/supervisorsdashboard.module';
-import { ManagerdashboardModule } from './SuperAdmin/module/Company/Managers/Dashboard/managerdashboard.module';
+import { SupervisorsdashboardModule } from './SuperAdmin/module/SuperUser/Dashboard/supervisorsdashboard.module';
+import { ManagerdashboardModule } from './SuperAdmin/module/Managers/Dashboard/managerdashboard.module';
 import { PasswordresetModule } from './SuperAdmin/module/passwordreset.module';
 @Module({
   imports: [

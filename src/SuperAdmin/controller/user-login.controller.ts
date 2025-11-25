@@ -13,8 +13,8 @@ import { LoginUserDto } from 'src/SuperAdmin/dto/login-user/login-user.dto';
 import { UserLoginService } from 'src/SuperAdmin/service/user-login.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { DashboardService } from '../service/Company/Dashboard/dashboard.service';
-import { ManagerDashboardService } from '../service/Company/Managers/Dashboard/managerdashboard.service';
-import { SupervisorsdashboardService } from '../service/Company/Supervisors/Dashboard/supervisorsdashboard.service';
+import { ManagerDashboardService } from '../service/Managers/Dashboard/managerdashboard.service';
+import { SupervisorsdashboardService } from '../service/Supervisors/Dashboard/supervisorsdashboard.service';
 @Controller('auth')
 export class UserLoginController {
   constructor(

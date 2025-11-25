@@ -2,8 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UserLoginController } from './user-login.controller';
 import { UserLoginService } from '../service/user-login.service';
 import { DashboardService } from '../service/Company/Dashboard/dashboard.service';
-import { ManagerDashboardService } from '../service/Company/Managers/Dashboard/managerdashboard.service';
-import { SupervisorsdashboardService } from '../service/Company/Supervisors/Dashboard/supervisorsdashboard.service';
+import { ManagerDashboardService } from '../service/Managers/Dashboard/managerdashboard.service';
+import { SupervisorsdashboardService } from '../service/Supervisors/Dashboard/supervisorsdashboard.service';
 
 describe('UserLoginController', () => {
   let controller: UserLoginController;
