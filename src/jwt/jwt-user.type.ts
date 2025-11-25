@@ -3,4 +3,5 @@ export interface JwtUser {
   email: string;
   role: number;
   story_id: string;
+  Comp_Story_id: string;
 }

@@ -30,6 +30,15 @@ export class User {
   @Column({ type: 'int', default: 1 })
   role: number;
 
+  @Column({ nullable: true })
+  Comp_Story_id: string;
+
+  @Column({ default: 0 })
+  failedAttempts: number;
+
+  @Column({ type: 'timestamp', nullable: true })
+  lockUntil: Date | null;
+
   @Column({ type: 'text', nullable: true })
   refreshToken: string | null;
 

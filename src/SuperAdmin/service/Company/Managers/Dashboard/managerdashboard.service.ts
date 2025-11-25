@@ -33,6 +33,7 @@ export class ManagerDashboardService {
     return {
       message: 'Manager Dashboard Loaded',
       manager: jwtUser.email,
+      companyid: jwtUser.Comp_Story_id,
       company: company?.companyName ?? 'N/A',
       stats: {
         totalUsers,

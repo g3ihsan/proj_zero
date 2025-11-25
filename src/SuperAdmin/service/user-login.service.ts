@@ -30,31 +30,88 @@ export class UserLoginService {
   }
 
   // ---------------------------------
+  // LOGIN ATTEMPT CHECK SYSTEM
+  // ---------------------------------
+
+  private async checkLoginAttempts(user: User) {
+    const MAX_ATTEMPTS = 5;
+    const LOCK_TIME = 60 * 1000; // 1 minute
+
+    if (user.lockUntil && user.lockUntil > new Date()) {
+      const remaining = Math.ceil(
+        (user.lockUntil.getTime() - Date.now()) / 1000,
+      );
+
+      throw new ForbiddenException(
+        `Too many failed attempts. Try again after ${remaining} seconds`,
+      );
+    }
+
+    if (user.failedAttempts >= MAX_ATTEMPTS) {
+      // Start 1-minute block
+      user.lockUntil = new Date(Date.now() + LOCK_TIME);
+      user.failedAttempts = 0;
+      await this.userRepo.save(user);
+
+      throw new ForbiddenException(
+        'Too many failed attempts. You can try again after 1 minute.',
+      );
+    }
+  }
+
+  private async recordFailedAttempt(user: User) {
+    user.failedAttempts += 1;
+
+    if (user.failedAttempts >= 5) {
+      user.lockUntil = new Date(Date.now() + 60 * 1000); // 1 min lock
+    }
+
+    await this.userRepo.save(user);
+  }
+
+  private async resetLoginAttempts(user: User) {
+    user.failedAttempts = 0;
+    user.lockUntil = null;
+    await this.userRepo.save(user);
+  }
+
+  // ---------------------------------
   // VALIDATE USER
   // ---------------------------------
   async validateUser(email: string, password: string, req: Request) {
-    // 1️⃣ First: Check basic password rules
+    // Password rule check
     if (!this.validatePasswordRules(password)) {
       throw new BadRequestException(
         'Password must have 8 chars, 1 uppercase, 1 lowercase, 1 number.',
       );
     }
 
-    // 2️⃣ Find user by email
     const user = await this.userRepo.findOne({ where: { email } });
     if (!user) return null;
+
+    // Check if user is inactive
     if (user.isActive === false) {
       throw new ForbiddenException(
         'Your account is deactivated. Contact admin.',
       );
     }
 
+    // Check attempts before verifying password
+    await this.checkLoginAttempts(user);
+
+    // Compare password
     const isMatch = await bcrypt.compare(password, user.password);
 
-    if (!isMatch) return null;
+    if (!isMatch) {
+      await this.recordFailedAttempt(user);
+      return null;
+    }
 
+    // Reset attempts on success
+    await this.resetLoginAttempts(user);
+
+    // Device restriction (role 4)
     const userAgentHeader = req.headers['user-agent'];
-
     const userAgent: string = Array.isArray(userAgentHeader)
       ? userAgentHeader[0]
       : (userAgentHeader ?? '');
@@ -78,6 +135,7 @@ export class UserLoginService {
       email: user.email,
       role: user.role,
       Story_id: user.Story_id,
+      Comp_Story_id: user.Comp_Story_id,
     });
   }
 
@@ -117,23 +175,19 @@ export class UserLoginService {
   async refreshToken(userId: number, refreshToken: string) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
 
-    // If user not found
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
 
-    // If no stored refresh token
     if (!user.refreshToken) {
       throw new UnauthorizedException('Refresh token missing');
     }
 
-    // Validate refresh token
     const isValid = await bcrypt.compare(refreshToken, user.refreshToken);
     if (!isValid) {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    // If valid → issue new access + refresh tokens
     return this.login(user);
   }
 

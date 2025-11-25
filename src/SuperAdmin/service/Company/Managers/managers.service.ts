@@ -109,6 +109,7 @@ export class ManagersService {
       Story_id: nextCode,
       password: hashed,
       role: 3,
+      Comp_Story_id: storyId,
     });
 
     await this.userRepo.save(newUser);

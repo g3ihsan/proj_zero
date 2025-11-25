@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtUser } from './jwt-user.type';
 
 interface JwtPayload {
+  Comp_Story_id: string;
   sub: number;
   email: string;
   role: number;
@@ -27,6 +28,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: payload.email,
       role: payload.role,
       story_id: payload.Story_id,
+      Comp_Story_id: payload.Comp_Story_id,
     };
   }
 }
