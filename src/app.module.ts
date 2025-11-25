@@ -1,0 +1,42 @@
+import { Module } from '@nestjs/common';
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
+import { UserLoginModule } from './SuperAdmin/module/user-login.module';
+import { ConfigModule } from '@nestjs/config';
+import { DatabaseModule } from './database/database.module';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { SeederModule } from './seeder/seeder.module';
+import { CompanyModule } from './SuperAdmin/module/SuperUser/company.module';
+import { ManagersModule } from './SuperAdmin/module/Company/Managers/managers.module';
+import { SupervisoursModule } from './SuperAdmin/module/Company/Supervisors/supervisors.module';
+import { DashbordModule } from './SuperAdmin/module/Company/Dashboard/dashbord.module';
+import { SupervisorsdashboardModule } from './SuperAdmin/module/Company/Supervisors/Dashboard/supervisorsdashboard.module';
+import { ManagerdashboardModule } from './SuperAdmin/module/Company/Managers/Dashboard/managerdashboard.module';
+import { PasswordresetModule } from './SuperAdmin/module/passwordreset.module';
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          ttl: 60, // seconds
+          limit: 20,
+        },
+      ],
+    }),
+    DatabaseModule,
+    UserLoginModule,
+    SeederModule,
+    CompanyModule,
+    ManagersModule,
+    SupervisoursModule,
+    DashbordModule,
+    ManagersModule,
+    ManagerdashboardModule,
+    SupervisorsdashboardModule,
+    PasswordresetModule,
+  ],
+  controllers: [AppController],
+  providers: [AppService],
+})
+export class AppModule {}

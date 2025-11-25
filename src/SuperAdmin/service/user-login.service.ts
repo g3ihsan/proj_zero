@@ -1,0 +1,157 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { User } from 'src/SuperAdmin/entity/user.entity';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcrypt';
+import { ConfigService } from '@nestjs/config';
+
+@Injectable()
+export class UserLoginService {
+  constructor(
+    @InjectRepository(User)
+    private userRepo: Repository<User>,
+    private jwtService: JwtService,
+    private config: ConfigService,
+  ) {}
+
+  // ---------------------------------
+  // PASSWORD RULE VALIDATION
+  // ---------------------------------
+  private validatePasswordRules(password: string) {
+    const regex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z\d@$!%*?&]{8,}$/;
+
+    return regex.test(password);
+  }
+
+  // ---------------------------------
+  // VALIDATE USER
+  // ---------------------------------
+  async validateUser(email: string, password: string, req: Request) {
+    // 1️⃣ First: Check basic password rules
+    if (!this.validatePasswordRules(password)) {
+      throw new BadRequestException(
+        'Password must have 8 chars, 1 uppercase, 1 lowercase, 1 number.',
+      );
+    }
+
+    // 2️⃣ Find user by email
+    const user = await this.userRepo.findOne({ where: { email } });
+    if (!user) return null;
+    if (user.isActive === false) {
+      throw new ForbiddenException(
+        'Your account is deactivated. Contact admin.',
+      );
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+
+    if (!isMatch) return null;
+
+    const userAgentHeader = req.headers['user-agent'];
+
+    const userAgent: string = Array.isArray(userAgentHeader)
+      ? userAgentHeader[0]
+      : (userAgentHeader ?? '');
+    const isMobile = /android|iphone|ipad|ipod|mobile/i.test(userAgent);
+
+    if (user.role === 4 && !isMobile) {
+      throw new ForbiddenException(
+        'This account can only be accessed from a mobile device.',
+      );
+    }
+
+    return user;
+  }
+
+  // ---------------------------------
+  // ACCESS TOKEN
+  // ---------------------------------
+  generateAccessToken(user: User) {
+    return this.jwtService.sign({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      Story_id: user.Story_id,
+    });
+  }
+
+  // ---------------------------------
+  // REFRESH TOKEN
+  // ---------------------------------
+  async generateRefreshToken(user: User) {
+    const refreshToken = this.jwtService.sign(
+      { sub: user.id },
+      {
+        secret: this.config.get<string>('JWT_REFRESH_SECRET'),
+        expiresIn: '7d',
+      },
+    );
+
+    const hashed = await bcrypt.hash(refreshToken, 10);
+    await this.userRepo.update(user.id, { refreshToken: hashed });
+
+    return refreshToken;
+  }
+
+  // ---------------------------------
+  // LOGIN
+  // ---------------------------------
+  async login(user: User) {
+    const refreshToken = await this.generateRefreshToken(user);
+
+    return {
+      accessToken: this.generateAccessToken(user),
+      refreshToken,
+    };
+  }
+
+  // ---------------------------------
+  // REFRESH TOKEN
+  // ---------------------------------
+  async refreshToken(userId: number, refreshToken: string) {
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+
+    // If user not found
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    // If no stored refresh token
+    if (!user.refreshToken) {
+      throw new UnauthorizedException('Refresh token missing');
+    }
+
+    // Validate refresh token
+    const isValid = await bcrypt.compare(refreshToken, user.refreshToken);
+    if (!isValid) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    // If valid → issue new access + refresh tokens
+    return this.login(user);
+  }
+
+  // ---------------------------------
+  // LOGOUT
+  // ---------------------------------
+  async logout(userId: number) {
+    await this.userRepo.update(userId, { refreshToken: null });
+    return { message: 'Logged out successfully' };
+  }
+
+  decodeToken(token: string) {
+    try {
+      return this.jwtService.decode(token);
+    } catch {
+      return null;
+    }
+  }
+}
+
+export { User };

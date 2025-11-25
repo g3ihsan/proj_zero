@@ -1,0 +1,26 @@
+import { Entity, Column, PrimaryGeneratedColumn } from 'typeorm';
+
+@Entity()
+export class CreateManagerDto {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column()
+  firstName: string;
+
+  @Column()
+  lastName: string;
+
+  @Column({ unique: true })
+  email: string;
+
+  @Column({ nullable: true })
+  phone: string;
+
+  // REQUIRED → You use this in service
+  @Column()
+  comp_story_id: number;
+  // REQUIRED → You generate this (MANA-001)
+  @Column({ unique: true })
+  Story_id: string;
+}
