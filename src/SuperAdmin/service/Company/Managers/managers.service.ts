@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -87,8 +89,20 @@ export class ManagersService {
   // CREATE MANAGER (Dynamic table + User table)
   // -------------------------------------------------------------
   async create(dto: CreateManagerDto, jwtUser: JwtUser) {
-    this.checkSuperAdmin(jwtUser);
-    const storyId = jwtUser.story_id;
+  this.checkSuperAdmin(jwtUser);
+  const storyId = jwtUser.story_id;
+
+  try {
+    // Check if email already exists
+    const existingUser = await this.userRepo.findOne({
+      where: { email: dto.email },
+    });
+
+    if (existingUser) {
+      throw new ConflictException(
+        `Email '${dto.email}' is already in use. Please use a different email address.`,
+      );
+    }
 
     // Create user login
     const rawPassword = this.generateStrongPassword();
@@ -101,7 +115,6 @@ export class ManagersService {
       `SELECT Story_id FROM \`${tableName}\` ORDER BY id DESC LIMIT 1`,
     );
     const lastCode = lastRow?.[0]?.Story_id;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
     const nextCode = this.generateNextCode(lastCode);
 
     const newUser = this.userRepo.create({
@@ -135,7 +148,30 @@ export class ManagersService {
       managerCode: nextCode,
       originalPassword: rawPassword,
     };
+  } catch (error) {
+    // Handle duplicate email error from database
+    if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
+      throw new ConflictException(
+        `Email '${dto.email}' is already in use. Please use a different email address.`,
+      );
+    }
+
+    // If it's already a known exception, re-throw it
+    if (
+      error instanceof ConflictException ||
+      error instanceof BadRequestException ||
+      error instanceof ForbiddenException
+    ) {
+      throw error;
+    }
+
+    // Log unexpected errors
+    console.error('Error creating manager:', error);
+    throw new BadRequestException(
+      'Failed to create manager. Please try again or contact support.',
+    );
   }
+}
 
   // -------------------------------------------------------------
   // GET ALL MANAGERS FROM DYNAMIC TABLE
@@ -168,31 +204,63 @@ export class ManagersService {
   // -------------------------------------------------------------
   // UPDATE MANAGER (Dynamic table only)
   // -------------------------------------------------------------
-  async updateByStoryId(
-    storyId: string,
-    dto: UpdateManagerDto,
-    jwtUser: JwtUser,
-  ) {
-    this.checkSuperAdmin(jwtUser);
+ async updateByStoryId(
+  storyId: string,
+  dto: UpdateManagerDto,
+  jwtUser: JwtUser,
+) {
+  this.checkSuperAdmin(jwtUser);
+  const table = `${jwtUser.story_id}_managers`;
 
-    const table = `${jwtUser.story_id}_managers`;
+  await this.findOne(storyId, jwtUser);
 
-    const existing = await this.findOne(storyId, jwtUser);
+  const fields: string[] = [];
+  const values: any[] = [];
 
-    await this.dataSource.query(
-      `
-      UPDATE \`${table}\`
-      SET first_name=?, last_name=?, email=?, phone=?
-      WHERE Story_id=?
-      `,
-      [dto.firstName, dto.lastName, dto.email, dto.phone, storyId],
-    );
-
-    return {
-      message: 'Manager updated successfully',
-      updated: { ...existing, ...dto },
-    };
+  if (dto.firstName !== undefined) {
+    fields.push('first_name = ?');
+    values.push(dto.firstName);
   }
+  if (dto.lastName !== undefined) {
+    fields.push('last_name = ?');
+    values.push(dto.lastName);
+  }
+  if (dto.email !== undefined) {
+    fields.push('email = ?');
+    values.push(dto.email);
+  }
+  if (dto.phone !== undefined) {
+    fields.push('phone = ?');
+    values.push(dto.phone);
+  }
+
+  if (!fields.length) {
+    throw new BadRequestException('No fields provided for update');
+  }
+
+  values.push(storyId);
+
+  await this.dataSource.query(
+    `UPDATE \`${table}\` SET ${fields.join(', ')} WHERE Story_id = ?`,
+    values,
+  );
+
+  //  SYNC EMAIL TO LOGIN TABLE
+  if (dto.email !== undefined) {
+    await this.userRepo.update(
+      { Story_id: storyId },
+      { email: dto.email },
+    );
+  }
+
+  const updated = await this.findOne(storyId, jwtUser);
+
+  return {
+    message: 'Manager updated successfully',
+    updated,
+  };
+}
+
 
   // -------------------------------------------------------------
   // DELETE MANAGER (Dynamic table + User table)

@@ -13,6 +13,7 @@ import { DashbordModule } from './SuperAdmin/module/Company/Dashboard/dashbord.m
 import { SupervisorsdashboardModule } from './SuperAdmin/module/SuperUser/Dashboard/supervisorsdashboard.module';
 import { ManagerdashboardModule } from './SuperAdmin/module/Managers/Dashboard/managerdashboard.module';
 import { PasswordresetModule } from './SuperAdmin/module/passwordreset.module';
+import { UsersListModule } from './SuperAdmin/module/Company/users-list.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -35,6 +36,7 @@ import { PasswordresetModule } from './SuperAdmin/module/passwordreset.module';
     ManagerdashboardModule,
     SupervisorsdashboardModule,
     PasswordresetModule,
+    UsersListModule
   ],
   controllers: [AppController],
   providers: [AppService],
