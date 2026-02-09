@@ -45,11 +45,11 @@ export class UserLoginController {
 
     const token = await this.userLoginService.login(user);
 
-    // Store refresh token in cookies
+    //Store refresh token in cookies
     res.cookie('refresh_token', token.refreshToken, {
       httpOnly: true,
-      secure: true,
-      sameSite: 'none',
+      secure: false, //MUST be false on HTTP
+      sameSite: 'lax', //works for same-site IP-to-IP requests
       path: '/auth/refresh',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
