@@ -5,12 +5,14 @@ import { User } from '../entity/user.entity';
 import { PasswordResetToken } from '../entity/password-reset-token.entity';
 import { SendGridService } from 'src/sendgrid/sendgrid.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { MailgunService } from 'src/mailgun/mailgun.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, PasswordResetToken]), // ✅ FIXED
+    TypeOrmModule.forFeature([User, PasswordResetToken]),
   ],
   controllers: [PasswordresetController],
-  providers: [PasswordresetService, SendGridService], // ✅ Correct
+  providers: [PasswordresetService, MailgunService],
+  exports: [MailgunService],
 })
 export class PasswordresetModule {}

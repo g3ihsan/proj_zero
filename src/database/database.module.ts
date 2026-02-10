@@ -16,7 +16,21 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
         password: config.get('DB_PASSWORD'),
         database: config.get('DB_NAME'),
         autoLoadEntities: true,
-        synchronize: true,
+        synchronize: false,
+        migrations: ['dist/migrations/*.js'],
+        migrationsRun: false,
+        logging: config.get('NODE_ENV') === 'development',
+        extra: {
+          connectionLimit: 5,
+
+          // Close idle connections instead of keeping them forever
+          waitForConnections: true,
+          queueLimit: 0,
+
+          // These help prevent hanging connections
+          enableKeepAlive: true,
+          keepAliveInitialDelay: 0,
+        },
       }),
     }),
   ],

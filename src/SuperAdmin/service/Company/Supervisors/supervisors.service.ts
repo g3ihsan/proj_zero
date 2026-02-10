@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -59,11 +61,36 @@ export class SupervisorsService {
   // -------------------------------------------------------------
   // Ensure dynamic supervisors table exists
   // -------------------------------------------------------------
-  private async ensureSupervisorsTable(storyId: string): Promise<string> {
-    const tableName = `${storyId}_supervisors`;
-    const qr = this.dataSource.createQueryRunner();
-    await qr.connect();
+  // private async ensureSupervisorsTable(storyId: string): Promise<string> {
+  //   const tableName = `${storyId}_supervisors`;
+  //   const qr = this.dataSource.createQueryRunner();
+  //   await qr.connect();
 
+  //   const exists = await qr.hasTable(tableName);
+  //   if (!exists) {
+  //     await qr.query(`
+  //       CREATE TABLE \`${tableName}\` (
+  //         id INT PRIMARY KEY AUTO_INCREMENT,
+  //         Story_id VARCHAR(50),
+  //         first_name VARCHAR(255),
+  //         last_name VARCHAR(255),
+  //         email VARCHAR(255),
+  //         phone VARCHAR(50),
+  //         comp_story_id VARCHAR(50)
+  //       );
+  //     `);
+  //   }
+
+  //   await qr.release();
+  //   return tableName;
+  // }
+
+  private async ensureSupervisorsTable(storyId: string): Promise<string> {
+  const tableName = `${storyId}_supervisors`;
+  const qr = this.dataSource.createQueryRunner();
+  await qr.connect();
+
+  try {
     const exists = await qr.hasTable(tableName);
     if (!exists) {
       await qr.query(`
@@ -79,16 +106,31 @@ export class SupervisorsService {
       `);
     }
 
-    await qr.release();
     return tableName;
+  } finally {
+    await qr.release();  // ALWAYS
   }
+}
+
 
   // -------------------------------------------------------------
   // CREATE SUPERVISOR
   // -------------------------------------------------------------
   async create(dto: CreateSupervisorsDto, jwtUser: JwtUser) {
-    this.checkCompanyAdmin(jwtUser);
-    const storyId = jwtUser.story_id;
+  this.checkCompanyAdmin(jwtUser);
+  const storyId = jwtUser.story_id;
+
+  try {
+    // Check if email already exists
+    const existingUser = await this.userRepo.findOne({
+      where: { email: dto.email },
+    });
+
+    if (existingUser) {
+      throw new ConflictException(
+        `Email '${dto.email}' is already in use. Please use a different email address.`,
+      );
+    }
 
     const rawPassword = this.generateStrongPassword();
     const hashed = await bcrypt.hash(rawPassword, 10);
@@ -100,7 +142,6 @@ export class SupervisorsService {
       `SELECT Story_id FROM \`${tableName}\` ORDER BY id DESC LIMIT 1`,
     );
     const lastCode = lastRow?.[0]?.Story_id;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
     const nextCode = this.generateNextCode(lastCode);
 
     // Create login user
@@ -135,7 +176,30 @@ export class SupervisorsService {
       supervisorCode: nextCode,
       originalPassword: rawPassword,
     };
+  } catch (error) {
+    // Handle duplicate email error from database
+    if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
+      throw new ConflictException(
+        `Email '${dto.email}' is already in use. Please use a different email address.`,
+      );
+    }
+
+    // If it's already a known exception, re-throw it
+    if (
+      error instanceof ConflictException ||
+      error instanceof BadRequestException ||
+      error instanceof ForbiddenException
+    ) {
+      throw error;
+    }
+
+    // Log unexpected errors
+    console.error('Error creating supervisor:', error);
+    throw new BadRequestException(
+      'Failed to create supervisor. Please try again or contact support.',
+    );
   }
+}
 
   // -------------------------------------------------------------
   // GET ALL SUPERVISORS
@@ -167,31 +231,72 @@ export class SupervisorsService {
   // -------------------------------------------------------------
   // UPDATE SUPERVISOR
   // -------------------------------------------------------------
-  async updateByStoryId(
-    storyId: string,
-    dto: UpdateSupervisorsDto,
-    jwtUser: JwtUser,
-  ) {
-    this.checkCompanyAdmin(jwtUser);
+ async updateByStoryId(
+  storyId: string,
+  dto: UpdateSupervisorsDto,
+  jwtUser: JwtUser,
+) {
+  this.checkCompanyAdmin(jwtUser);
 
-    const table = `${jwtUser.story_id}_supervisors`;
+  const table = `${jwtUser.story_id}_supervisors`;
 
-    const existing = await this.findOne(storyId, jwtUser);
+  // Ensure supervisor exists
+  await this.findOne(storyId, jwtUser);
 
-    await this.dataSource.query(
-      `
-      UPDATE \`${table}\`
-      SET first_name=?, last_name=?, email=?, phone=?
-      WHERE Story_id=?
-      `,
-      [dto.firstName, dto.lastName, dto.email, dto.phone, storyId],
-    );
+  const fields: string[] = [];
+  const values: any[] = [];
 
-    return {
-      message: 'Supervisor updated successfully',
-      updated: { ...existing, ...dto },
-    };
+  // Build dynamic update fields (PATCH behavior)
+  if (dto.firstName !== undefined) {
+    fields.push('first_name = ?');
+    values.push(dto.firstName);
   }
+
+  if (dto.lastName !== undefined) {
+    fields.push('last_name = ?');
+    values.push(dto.lastName);
+  }
+
+  if (dto.email !== undefined) {
+    fields.push('email = ?');
+    values.push(dto.email);
+  }
+
+  if (dto.phone !== undefined) {
+    fields.push('phone = ?');
+    values.push(dto.phone);
+  }
+
+  // If no fields provided → reject request
+  if (!fields.length) {
+    throw new BadRequestException('No fields provided for update');
+  }
+
+  values.push(storyId);
+
+  // Update supervisor dynamic table
+  await this.dataSource.query(
+    `UPDATE \`${table}\` SET ${fields.join(', ')} WHERE Story_id = ?`,
+    values,
+  );
+
+  // Sync email with login table if it was changed
+  if (dto.email !== undefined) {
+    await this.userRepo.update(
+      { Story_id: storyId },
+      { email: dto.email },
+    );
+  }
+
+  // Fetch updated data
+  const updated = await this.findOne(storyId, jwtUser);
+
+  return {
+    message: 'Supervisor updated successfully',
+    updated,
+  };
+}
+
 
   // -------------------------------------------------------------
   // DELETE SUPERVISOR
