@@ -158,41 +158,74 @@ export class UsersListService {
   /**
    * Search in dynamic tables (managers/supervisors)
    */
+  // private async searchInDynamicTable(
+  //   tableName: string,
+  //   searchTerm: string,
+  // ): Promise<string[]> {
+  //   try {
+  //     const qr = this.dataSource.createQueryRunner();
+  //     await qr.connect();
+
+  //     const hasTable = await qr.hasTable(tableName);
+
+  //     if (!hasTable) {
+  //       console.log(`Table ${tableName} does not exist`);
+  //       await qr.release();
+  //       return [];
+  //     }
+
+  //     const results = await this.dataSource.query(
+  //       `
+  //       SELECT Story_id FROM \`${tableName}\`
+  //       WHERE first_name LIKE ? 
+  //          OR last_name LIKE ? 
+  //          OR email LIKE ? 
+  //          OR phone LIKE ?
+  //       `,
+  //       [searchTerm, searchTerm, searchTerm, searchTerm],
+  //     );
+
+  //     await qr.release();
+
+  //     return results.map((r: any) => r.Story_id);
+  //   } catch (error) {
+  //     console.error(`Error searching in table ${tableName}:`, error);
+  //     return [];
+  //   }
+  // }
+
   private async searchInDynamicTable(
-    tableName: string,
-    searchTerm: string,
-  ): Promise<string[]> {
-    try {
-      const qr = this.dataSource.createQueryRunner();
-      await qr.connect();
+  tableName: string,
+  searchTerm: string,
+): Promise<string[]> {
+  const qr = this.dataSource.createQueryRunner();
+  await qr.connect();
 
-      const hasTable = await qr.hasTable(tableName);
+  try {
+    const hasTable = await qr.hasTable(tableName);
 
-      if (!hasTable) {
-        console.log(`Table ${tableName} does not exist`);
-        await qr.release();
-        return [];
-      }
-
-      const results = await this.dataSource.query(
-        `
-        SELECT Story_id FROM \`${tableName}\`
-        WHERE first_name LIKE ? 
-           OR last_name LIKE ? 
-           OR email LIKE ? 
-           OR phone LIKE ?
-        `,
-        [searchTerm, searchTerm, searchTerm, searchTerm],
-      );
-
-      await qr.release();
-
-      return results.map((r: any) => r.Story_id);
-    } catch (error) {
-      console.error(`Error searching in table ${tableName}:`, error);
+    if (!hasTable) {
       return [];
     }
+
+    const results = await qr.query(
+      `SELECT Story_id FROM \`${tableName}\`
+       WHERE first_name LIKE ? 
+          OR last_name LIKE ? 
+          OR email LIKE ? 
+          OR phone LIKE ?`,
+      [searchTerm, searchTerm, searchTerm, searchTerm],
+    );
+
+    return results.map((r: any) => r.Story_id);
+  } catch (error) {
+    console.error(`Error searching in table ${tableName}:`, error);
+    return [];
+  } finally {
+    await qr.release();  // ALWAYS RELEASE
   }
+}
+
 
   /**
    * Get sort field mapping
@@ -267,35 +300,61 @@ export class UsersListService {
   /**
    * Get data from dynamic table
    */
+  // private async getFromDynamicTable(
+  //   tableName: string,
+  //   storyId: string,
+  // ): Promise<DynamicTableData | null> {
+  //   try {
+  //     const qr = this.dataSource.createQueryRunner();
+  //     await qr.connect();
+
+  //     const hasTable = await qr.hasTable(tableName);
+
+  //     if (!hasTable) {
+  //       console.log(`Table ${tableName} does not exist`);
+  //       await qr.release();
+  //       return null;
+  //     }
+
+  //     const results = await this.dataSource.query(
+  //       `SELECT * FROM \`${tableName}\` WHERE Story_id = ? LIMIT 1`,
+  //       [storyId],
+  //     );
+
+  //     await qr.release();
+
+  //     return results[0] || null;
+  //   } catch (error) {
+  //     console.error(`Error fetching from table ${tableName}:`, error);
+  //     return null;
+  //   }
+  // }
+
   private async getFromDynamicTable(
-    tableName: string,
-    storyId: string,
-  ): Promise<DynamicTableData | null> {
-    try {
-      const qr = this.dataSource.createQueryRunner();
-      await qr.connect();
+  tableName: string,
+  storyId: string,
+): Promise<DynamicTableData | null> {
+  const qr = this.dataSource.createQueryRunner();
+  await qr.connect();
 
-      const hasTable = await qr.hasTable(tableName);
+  try {
+    const hasTable = await qr.hasTable(tableName);
+    if (!hasTable) return null;
 
-      if (!hasTable) {
-        console.log(`Table ${tableName} does not exist`);
-        await qr.release();
-        return null;
-      }
+    const results = await qr.query(
+      `SELECT * FROM \`${tableName}\` WHERE Story_id = ? LIMIT 1`,
+      [storyId],
+    );
 
-      const results = await this.dataSource.query(
-        `SELECT * FROM \`${tableName}\` WHERE Story_id = ? LIMIT 1`,
-        [storyId],
-      );
-
-      await qr.release();
-
-      return results[0] || null;
-    } catch (error) {
-      console.error(`Error fetching from table ${tableName}:`, error);
-      return null;
-    }
+    return results[0] || null;
+  } catch (error) {
+    console.error(`Error fetching from table ${tableName}:`, error);
+    return null;
+  } finally {
+    await qr.release();  // ALWAYS
   }
+}
+
 
   private getRoleType(role: number): string {
     switch (role) {

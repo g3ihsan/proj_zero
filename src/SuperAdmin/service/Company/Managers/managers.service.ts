@@ -61,11 +61,36 @@ export class ManagersService {
   // -------------------------------------------------------------
   // Ensure dynamic manager table exists
   // -------------------------------------------------------------
-  private async ensureManagerTable(storyId: string): Promise<string> {
-    const tableName = `${storyId}_managers`;
-    const qr = this.dataSource.createQueryRunner();
-    await qr.connect();
+  // private async ensureManagerTable(storyId: string): Promise<string> {
+  //   const tableName = `${storyId}_managers`;
+  //   const qr = this.dataSource.createQueryRunner();
+  //   await qr.connect();
 
+  //   const exists = await qr.hasTable(tableName);
+  //   if (!exists) {
+  //     await qr.query(`
+  //       CREATE TABLE \`${tableName}\` (
+  //         id INT PRIMARY KEY AUTO_INCREMENT,
+  //         Story_id VARCHAR(50),
+  //         first_name VARCHAR(255),
+  //         last_name VARCHAR(255),
+  //         email VARCHAR(255),
+  //         phone VARCHAR(50),
+  //         comp_story_id VARCHAR(50)
+  //       );
+  //     `);
+  //   }
+
+  //   await qr.release();
+  //   return tableName;
+  // }
+
+  private async ensureManagerTable(storyId: string): Promise<string> {
+  const tableName = `${storyId}_managers`;
+  const qr = this.dataSource.createQueryRunner();
+  await qr.connect();
+
+  try {
     const exists = await qr.hasTable(tableName);
     if (!exists) {
       await qr.query(`
@@ -81,9 +106,12 @@ export class ManagersService {
       `);
     }
 
-    await qr.release();
     return tableName;
+  } finally {
+    await qr.release();  // EVEN IF CREATE FAILS
   }
+}
+
 
   // -------------------------------------------------------------
   // CREATE MANAGER (Dynamic table + User table)
