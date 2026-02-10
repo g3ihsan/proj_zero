@@ -3,7 +3,7 @@ import { PasswordresetService } from './passwordreset.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { User } from '../entity/user.entity';
 import { PasswordResetToken } from '../entity/password-reset-token.entity';
-import { SendGridService } from '../../sendgrid/sendgrid.service';
+import { MailgunService } from '../../mailgun/mailgun.service';
 import {
   BadRequestException,
   NotFoundException,
@@ -22,13 +22,13 @@ jest.mock('crypto', () => ({
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
-class MockSendGridService {
+class MockMailgunService {
   sendEmail = jest.fn();
 }
 
 describe('PasswordresetService', () => {
   let service: PasswordresetService;
-  let sendGrid: MockSendGridService;
+  let mailgun: MockMailgunService;
 
   const mockUserRepo = {
     findOne: jest.fn(),
@@ -47,12 +47,12 @@ describe('PasswordresetService', () => {
         PasswordresetService,
         { provide: getRepositoryToken(User), useValue: mockUserRepo },
         { provide: getRepositoryToken(PasswordResetToken), useValue: mockResetRepo },
-        { provide: SendGridService, useClass: MockSendGridService },
+        { provide: MailgunService, useClass: MockMailgunService },
       ],
     }).compile();
 
     service = module.get<PasswordresetService>(PasswordresetService);
-    sendGrid = module.get(SendGridService);
+    mailgun = module.get(MailgunService);
 
     jest.clearAllMocks();
   });
@@ -78,7 +78,7 @@ describe('PasswordresetService', () => {
       const res = await service.requestPasswordReset('a@mail.com');
 
       expect(mockResetRepo.save).toHaveBeenCalled();
-      expect(sendGrid.sendEmail).toHaveBeenCalled();
+      expect(mailgun.sendEmail).toHaveBeenCalled();
       expect(res.message).toContain('If an account exists');
     });
 
@@ -86,7 +86,7 @@ describe('PasswordresetService', () => {
       mockUserRepo.findOne.mockResolvedValue({ Story_id: 'EMP-1', email: 'a@mail.com' });
       (crypto.randomBytes as jest.Mock).mockReturnValue(Buffer.from('token123'));
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashedToken');
-      sendGrid.sendEmail.mockRejectedValue(new Error('Send fail'));
+      mailgun.sendEmail.mockRejectedValue(new Error('Send fail'));
 
       const res = await service.requestPasswordReset('a@mail.com');
       expect(res.message).toContain('If an account exists');

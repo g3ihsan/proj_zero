@@ -10,7 +10,7 @@ import { PasswordResetToken } from '../entity/password-reset-token.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
-import { SendGridService } from '../../sendgrid/sendgrid.service';
+import { MailgunService } from '../../mailgun/mailgun.service';
 
 @Injectable()
 export class PasswordresetService {
@@ -18,7 +18,7 @@ export class PasswordresetService {
     @InjectRepository(User) private userRepo: Repository<User>,
     @InjectRepository(PasswordResetToken)
     private resetRepo: Repository<PasswordResetToken>,
-    private readonly sendGridService: SendGridService,
+    private readonly mailgunService: MailgunService,
   ) {}
 
   // configurable: token expiry in ms (default 1 hour)
@@ -69,11 +69,12 @@ export class PasswordresetService {
     });
 
     // Build reset link (client will POST back token + new password)
-    const resetLink = `https://app.example.com/reset-password?token=${token}`;
+    // const resetLink = `https://app.example.com/reset-password?token=${token}`;
+    const resetLink = `http://192.168.29.159:5173/reset-password?token=${token}`;
 
-    // Send email via SendGrid (errors should not expose user existence)
+    // Send email via Mailgun (errors should not expose user existence)
     try {
-      await this.sendGridService.sendEmail(
+      await this.mailgunService.sendEmail(
         user.email,
         'Reset Your Password',
         `
@@ -87,7 +88,7 @@ export class PasswordresetService {
       );
     } catch (err) {
       // Log server-side, but still return generic response to caller
-      console.error('SendGrid send error:', err);
+      console.error('Mailgun send error:', err);
     }
 
     return genericResponse;
