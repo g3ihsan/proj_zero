@@ -3,9 +3,10 @@ import { ManagersController } from '../../../controller/Company/Managers/manager
 import { ManagersService } from '../../../service/Company/Managers/managers.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from 'src/SuperAdmin/entity/user.entity';
+import { MailgunService } from 'src/mailgun/mailgun.service';
 @Module({
   imports: [TypeOrmModule.forFeature([User])],
   controllers: [ManagersController],
-  providers: [ManagersService],
+  providers: [ManagersService, MailgunService],
 })
 export class ManagersModule {}

@@ -11,6 +11,7 @@ import { CreateManagerDto } from '../../../dto/login-user/CreateManagerDto.dto';
 import { UpdateManagerDto } from '../../../dto/login-user/UpdateManagerDto.dto';
 import * as bcrypt from 'bcrypt';
 import { User } from '../../user-login.service';
+import { MailgunService } from 'src/mailgun/mailgun.service';
 
 interface JwtUser {
   story_id: string;
@@ -24,6 +25,8 @@ export class ManagersService {
     private readonly userRepo: Repository<User>,
 
     private readonly dataSource: DataSource,
+
+    private readonly mailgunService: MailgunService
   ) {}
 
   // -------------------------------------------------------------
@@ -170,6 +173,36 @@ export class ManagersService {
         storyId,
       ],
     );
+
+    // Send account email to manager
+const loginUrl = 'http://localhost:5173/login'; // 🔁 change this
+
+const emailHtml = `
+  <h2>Welcome to the System</h2>
+  <p>Hello ${dto.firstName},</p>
+  <p>Your Manager account has been created.</p>
+  <p><strong>Login Details:</strong></p>
+  <ul>
+    <li>Email: ${dto.email}</li>
+    <li>Temporary Password: ${rawPassword}</li>
+  </ul>
+  <p>You can login here: <a href="${loginUrl}">${loginUrl}</a></p>
+  <p>Please change your password after first login.</p>
+  <br/>
+  <small>If you did not expect this email, please contact your administrator.</small>
+`;
+
+try {
+  await this.mailgunService.sendEmail(
+    dto.email,
+    'Your Manager Account Has Been Created',
+    emailHtml,
+  );
+} catch (err) {
+  console.error('Manager email send failed:', err.message);
+  // Do NOT fail creation if email fails
+}
+
 
     return {
       message: 'Manager created successfully',

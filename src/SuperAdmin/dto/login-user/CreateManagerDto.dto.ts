@@ -1,26 +1,44 @@
-import { Entity, Column, PrimaryGeneratedColumn } from 'typeorm';
+// import { Entity, Column, PrimaryGeneratedColumn } from 'typeorm';
 
-@Entity()
+// @Entity()
+// export class CreateManagerDto {
+//   @PrimaryGeneratedColumn()
+//   id: number;
+
+//   @Column()
+//   firstName: string;
+
+//   @Column()
+//   lastName: string;
+
+//   @Column({ unique: true })
+//   email: string;
+
+//   @Column({ nullable: true })
+//   phone: string;
+
+//   // REQUIRED → You use this in service
+//   @Column()
+//   comp_story_id: number;
+//   // REQUIRED → You generate this (MANA-001)
+//   @Column({ unique: true })
+//   Story_id: string;
+// }
+
+import { IsString, IsEmail, IsOptional } from 'class-validator';
+
 export class CreateManagerDto {
-  @PrimaryGeneratedColumn()
-  id: number;
-
-  @Column()
+  @IsString()
   firstName: string;
 
-  @Column()
+  @IsString()
   lastName: string;
 
-  @Column({ unique: true })
+  @IsEmail()
   email: string;
 
-  @Column({ nullable: true })
-  phone: string;
-
-  // REQUIRED → You use this in service
-  @Column()
-  comp_story_id: number;
-  // REQUIRED → You generate this (MANA-001)
-  @Column({ unique: true })
-  Story_id: string;
+  @IsOptional()
+  @IsString()
+  phone?: string;
 }
+
