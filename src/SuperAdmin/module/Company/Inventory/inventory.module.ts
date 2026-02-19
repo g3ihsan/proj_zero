@@ -1,24 +1,23 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { InventoryController } from 'src/SuperAdmin/controller/Company/Inventory/inventory.controller';
 import { InventoryService } from 'src/SuperAdmin/service/Company/Inventory/inventory.service';
+import { InventoryImportService } from 'src/SuperAdmin/service/Company/Inventory/inventory-import.service';  // ADD THIS
+import { InventoryItem } from 'src/SuperAdmin/entity/inventory-item.entity';
 import { CategoryModule } from '../Category/category.module';
+import { InventoryLog } from 'src/SuperAdmin/entity/inventory-log.entity';
+import { InventoryDeleted } from 'src/SuperAdmin/entity/inventory-deleted.entity';
 
-/**
- * InventoryModule
- *
- * Wires together InventoryController and InventoryService.
- *
- * Note: InventoryService uses DataSource (raw queries) for the per-company
- * dynamic table pattern — no TypeOrmModule.forFeature() needed.
- * DataSource is provided globally by DatabaseModule.
- *
- * Register in AppModule:
- *   imports: [..., InventoryModule]
- */
 @Module({
-  imports: [CategoryModule],
+  imports: [
+    TypeOrmModule.forFeature([InventoryItem, InventoryLog, InventoryDeleted]),
+    CategoryModule,
+  ],
   controllers: [InventoryController],
-  providers: [InventoryService],
-  exports: [InventoryService], // export so SOR / BOQ / Docket modules can reuse
+  providers: [
+    InventoryService,
+    InventoryImportService,
+  ],
+  exports: [InventoryService],
 })
 export class InventoryModule {}

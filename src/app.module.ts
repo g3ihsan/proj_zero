@@ -17,6 +17,7 @@ import { UsersListModule } from './SuperAdmin/module/Company/users-list.module';
 import { CommonModule } from './common/common.module';
 import { InventoryModule } from './SuperAdmin/module/Company/Inventory/inventory.module';
 import { CategoryModule } from './SuperAdmin/module/Company/Category/category.module';
+import { UserProfileModule } from './SuperAdmin/module/UserProfile/user-profile.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -42,7 +43,8 @@ import { CategoryModule } from './SuperAdmin/module/Company/Category/category.mo
     PasswordresetModule,
     UsersListModule,
     CategoryModule,
-    InventoryModule
+    InventoryModule,
+    UserProfileModule
   ],
   controllers: [AppController],
   providers: [AppService],

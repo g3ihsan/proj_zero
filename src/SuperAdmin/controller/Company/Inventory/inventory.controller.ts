@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,7 +9,9 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/common/filters/roles.guard';
@@ -18,39 +21,36 @@ import { InventoryService } from 'src/SuperAdmin/service/Company/Inventory/inven
 import { CreateInventoryItemDto } from 'src/SuperAdmin/dto/login-user/Inventory/create-inventory-item.dto';
 import { UpdateInventoryItemDto } from 'src/SuperAdmin/dto/login-user/Inventory/update-inventory-item.dto';
 import { GetInventoryQueryDto } from 'src/SuperAdmin/dto/login-user/Inventory/get-inventory-query.dto';
+import { InventoryImportService, ValidatedRow } from 'src/SuperAdmin/service/Company/Inventory/inventory-import.service';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import * as fs from 'fs';
 
-/**
- * InventoryController
- *
- * Base route: /inventory
- *
- * All routes require a valid JWT (JwtAuthGuard).
- * Role 2 (Company Admin) and Role 3 (Manager) have full access.
- *
- * Route summary:
- *  POST   /inventory                               → create item
- *  GET    /inventory                               → paginated list (with filters)
- *  GET    /inventory/mobile/preloaded              → mobile-only preloaded items (US 1.4)
- *  GET    /inventory/logs                          → audit log list
- *  GET    /inventory/:partNumber                   → single item
- *  PATCH  /inventory/:partNumber                   → partial update
- *  DELETE /inventory/:partNumber                   → delete item
- *  POST   /inventory/:partNumber/toggle-mobile     → toggle is_mobile_preload
- */
+// ─── Shared multer config ─────────────────────────────────────────────────────
+const csvFileInterceptor = FileInterceptor('file', {
+  storage: diskStorage({
+    destination: './temp',
+    filename: (_req, file, cb) => cb(null, `${Date.now()}-${file.originalname}`),
+  }),
+  fileFilter: (_req, file, cb) => {
+    if (!file.originalname.match(/\.csv$/)) {
+      return cb(new BadRequestException('Only CSV files are allowed'), false);
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+});
+
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(2, 3) // 2 = Company Admin, 3 = Manager (1=SuperAdmin, 4=Supervisor)
+@Roles(1, 2)
 @Controller('inventory')
 export class InventoryController {
-  constructor(private readonly inventoryService: InventoryService) {}
+  constructor(
+    private readonly inventoryService: InventoryService,
+    private readonly inventoryImportService: InventoryImportService
+  ) {}
 
   // ── CREATE ──────────────────────────────────────────────────────────────────
-  /**
-   * POST /inventory
-   * Creates a new inventory item.
-   *
-   * Body fields: part_number*, category*, description*, unit*, price*, is_mobile_preload?
-   * Returns: 201 with created item.
-   */
   @Post()
   create(
     @Body() dto: CreateInventoryItemDto,
@@ -60,14 +60,6 @@ export class InventoryController {
   }
 
   // ── LIST (paginated + filters) ───────────────────────────────────────────────
-  /**
-   * GET /inventory?page=1&limit=10&category=Electrical&search=copper&is_mobile_preload=true
-   *
-   * Returns paginated inventory items. Supports:
-   *  - Filtering by category
-   *  - Filtering by is_mobile_preload (used by mobile app per US 1.4)
-   *  - Free-text search across part_number, description, category
-   */
   @Get()
   findAll(
     @Query() query: GetInventoryQueryDto,
@@ -77,45 +69,28 @@ export class InventoryController {
   }
 
   // ── MOBILE PRELOADED ITEMS (US 1.4) ─────────────────────────────────────────
-  /**
-   * GET /inventory/mobile/preloaded
-   *
-   * Returns ONLY items where is_mobile_preload = true.
-   * This is the dedicated endpoint for the mobile application.
-   * Must come BEFORE /:partNumber to avoid route conflict.
-   */
   @Get('mobile/preloaded')
   getMobilePreloadedItems(@Req() req: RequestWithUser) {
     return this.inventoryService.getMobilePreloadedItems(req.user);
   }
 
   // ── AUDIT LOGS ───────────────────────────────────────────────────────────────
-  /**
-   * GET /inventory/logs?inventory_id=INV-00001&page=1&limit=20
-   *
-   * Filter by inventory_id (permanent) — NOT part_number.
-   * This ensures old and new PN-001 logs are always separate.
-   */
   @Get('logs')
   getAuditLogs(
     @Req() req: RequestWithUser,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inventory_id') inventoryId?: string,
+    @Query('partNumber') partNumber?: string,
   ) {
     return this.inventoryService.getAuditLogs(
       req.user,
       page ? Number(page) : 1,
       limit ? Number(limit) : 20,
-      inventoryId,
+      partNumber,
     );
   }
 
   // ── GET ONE ──────────────────────────────────────────────────────────────────
-  /**
-   * GET /inventory/:partNumber
-   * Returns a single inventory item by its part number (e.g. "PN-001").
-   */
   @Get(':partNumber')
   findOne(
     @Param('partNumber') partNumber: string,
@@ -125,14 +100,6 @@ export class InventoryController {
   }
 
   // ── UPDATE ──────────────────────────────────────────────────────────────────
-  /**
-   * PATCH /inventory/:partNumber
-   *
-   * Partially updates editable fields: category, description, unit, price,
-   * is_mobile_preload.  Part number is not editable.
-   *
-   * Returns the updated item.
-   */
   @Patch(':partNumber')
   update(
     @Param('partNumber') partNumber: string,
@@ -143,10 +110,6 @@ export class InventoryController {
   }
 
   // ── DELETE ──────────────────────────────────────────────────────────────────
-  /**
-   * DELETE /inventory/:partNumber
-   * Permanently removes an inventory item.
-   */
   @Delete(':partNumber')
   remove(
     @Param('partNumber') partNumber: string,
@@ -157,8 +120,6 @@ export class InventoryController {
 
   // ── TOGGLE MOBILE PRELOAD (US 1.4) ──────────────────────────────────────────
   /**
-   * POST /inventory/:partNumber/toggle-mobile
-   *
    * Dedicated endpoint to flip the is_mobile_preload flag.
    * Use this instead of PATCH when only toggling the checkbox from the UI.
    * Returns the updated item with the new flag value.
@@ -169,5 +130,112 @@ export class InventoryController {
     @Req() req: RequestWithUser,
   ) {
     return this.inventoryService.toggleMobilePreload(partNumber, req.user);
+  }
+
+  // ── CSV BULK IMPORT ─────────────────────────────────────────────────────────
+// @Post('import')
+// @UseInterceptors(
+//   FileInterceptor('file', {
+//     storage: diskStorage({
+//       destination: './temp',
+//       filename: (req, file, callback) => {
+//         const uniqueName = `${Date.now()}-${file.originalname}`;
+//         callback(null, uniqueName);
+//       },
+//     }),
+//     fileFilter: (req, file, callback) => {
+//       // Only accept CSV files
+//       if (!file.originalname.match(/\.(csv)$/)) {
+//         return callback(
+//           new BadRequestException('Only CSV files are allowed'),
+//           false,
+//         );
+//       }
+//       callback(null, true);
+//     },
+//     limits: {
+//       fileSize: 5 * 1024 * 1024, // 5MB max
+//     },
+//   }),
+// )
+// async importCsv(
+//   @UploadedFile() file: Express.Multer.File,
+//   @Req() req: RequestWithUser,
+// ) {
+//   if (!file) {
+//     throw new BadRequestException('CSV file is required');
+//   }
+
+//   try {
+//     // Read file buffer
+//     const fs = require('fs');
+//     const csvBuffer = fs.readFileSync(file.path);
+
+//     // Process import
+//     const result = await this.inventoryImportService.importFromCsv(
+//       csvBuffer,
+//       req.user,
+//     );
+
+//     // Delete temporary file
+//     fs.unlinkSync(file.path);
+
+//     return result;
+//   } catch (error) {
+//     // Clean up file if exists
+//     try {
+//       const fs = require('fs');
+//       if (file && file.path) {
+//         fs.unlinkSync(file.path);
+//       }
+//     } catch (cleanupError) {
+//       // Ignore cleanup errors
+//     }
+
+//     throw error;
+//   }
+// }
+
+// CSV validate
+@Post('import/validate')
+  @UseInterceptors(csvFileInterceptor)
+  async validateCsv(
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: RequestWithUser,
+  ) {
+    if (!file) {
+      throw new BadRequestException('CSV file is required');
+    }
+
+    try {
+      const csvBuffer = fs.readFileSync(file.path);
+      const result = await this.inventoryImportService.validateCsv(csvBuffer, req.user);
+      return result;
+    } finally {
+      // Always clean up the temp file
+      this.deleteTempFile(file?.path);
+    }
+  }
+
+  // Import validated rows
+  @Post('import')
+  async importCsv(
+    @Body('rows') rows: ValidatedRow[],
+    @Req() req: RequestWithUser,
+  ) {
+    if (!rows || !Array.isArray(rows) || rows.length === 0) {
+      throw new BadRequestException('No rows provided for import');
+    }
+
+    return this.inventoryImportService.importValidatedRows(rows, req.user);
+  }
+
+  // ─── helpers ────────────────────────────────────────────────────────────────
+  private deleteTempFile(filePath?: string) {
+    try {
+      if (filePath) fs.unlinkSync(filePath);
+    } catch {
+      // Ignore cleanup errors
+    }
   }
 }

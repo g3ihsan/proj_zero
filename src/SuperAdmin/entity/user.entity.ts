@@ -6,19 +6,22 @@ import {
   UpdateDateColumn,
   BeforeInsert,
   BeforeUpdate,
+  Unique,
 } from 'typeorm';
 
 export type UserRole = 'user' | 'Company Admin' | 'superadmin' | 'supervisor';
 
 @Entity()
+@Unique(['email'])
+@Unique(['Story_id', 'Comp_Story_id'])
 export class User {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ unique: true, default: 'AUTH-002' })
+  @Column({ default: 'AUTH-002' })
   Story_id: string;
 
-  @Column({ unique: true, default: 'default@email.com' })
+  @Column({ default: 'default@email.com' })
   email: string;
 
   @Column()
@@ -48,9 +51,7 @@ export class User {
   @UpdateDateColumn()
   updatedAt: Date;
 
-  // ------------------------------------
   // AUTOMATIC PASSWORD HASHING
-  // ------------------------------------
   @BeforeInsert()
   beforeInsert() {
     // default email & user values if not provided

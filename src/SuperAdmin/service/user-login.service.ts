@@ -48,7 +48,6 @@ export class UserLoginService {
     }
 
     if (user.failedAttempts >= MAX_ATTEMPTS) {
-      // Start 1-minute block
       user.lockUntil = new Date(Date.now() + LOCK_TIME);
       user.failedAttempts = 0;
       await this.userRepo.save(user);
@@ -127,6 +126,20 @@ export class UserLoginService {
   }
 
   // ---------------------------------
+  // ROLE NAME MAPPING
+  // ---------------------------------
+  private getRoleName(roleNumber: number): string {
+    const roleMap: Record<number, string> = {
+      1: 'Super Admin',
+      2: 'Company Admin',
+      3: 'Manager',
+      4: 'Supervisor',
+      5: 'User',
+    };
+    return roleMap[roleNumber] || 'Unknown';
+  }
+
+  // ---------------------------------
   // ACCESS TOKEN
   // ---------------------------------
   generateAccessToken(user: User) {
@@ -134,6 +147,7 @@ export class UserLoginService {
       sub: user.id,
       email: user.email,
       role: user.role,
+      role_name: this.getRoleName(user.role),
       Story_id: user.Story_id,
       Comp_Story_id: user.Comp_Story_id,
     });
