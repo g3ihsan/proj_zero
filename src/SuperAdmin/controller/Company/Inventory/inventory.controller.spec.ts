@@ -164,23 +164,22 @@ describe('InventoryController', () => {
   });
 
   // ─── AUDIT LOGS ──────────────────────────────────────────────────────────────
-  describe('getAuditLogs', () => {
-    it('should call service.getAuditLogs with defaults when no query params are given', async () => {
-      const result = { data: [], total: 0 };
-      mockInventoryService.getAuditLogs.mockResolvedValueOnce(result);
+ describe('getAuditLogs', () => {
+  it('should call service.getAuditLogs with empty query when no params given', async () => {
+    mockInventoryService.getAuditLogs.mockResolvedValueOnce({ data: [], total: 0 });
 
-      await controller.getAuditLogs(mockRequest);
-      expect(inventoryService.getAuditLogs).toHaveBeenCalledWith(mockJwtUser, 1, 20, undefined);
-    });
-
-    it('should pass page, limit, and partNumber through to the service', async () => {
-      const result = { data: [], total: 0 };
-      mockInventoryService.getAuditLogs.mockResolvedValueOnce(result);
-
-      await controller.getAuditLogs(mockRequest, 2, 50, 'PN-001');
-      expect(inventoryService.getAuditLogs).toHaveBeenCalledWith(mockJwtUser, 2, 50, 'PN-001');
-    });
+    await controller.getAuditLogs({} as any, mockRequest);
+    expect(inventoryService.getAuditLogs).toHaveBeenCalledWith(mockJwtUser, {});
   });
+
+  it('should forward the full query object to the service', async () => {
+    mockInventoryService.getAuditLogs.mockResolvedValueOnce({ data: [], total: 0 });
+
+    const query = { page: 2, limit: 50, partNumber: 'PN-001', search: 'PN' };
+    await controller.getAuditLogs(query as any, mockRequest);
+    expect(inventoryService.getAuditLogs).toHaveBeenCalledWith(mockJwtUser, query);
+  });
+});
 
   // ═══════════════════════════════════════════════════════════════════════════
   // POST /inventory/import/validate

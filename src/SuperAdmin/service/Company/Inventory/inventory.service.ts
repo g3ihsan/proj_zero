@@ -16,6 +16,7 @@ import { CategoryService } from 'src/SuperAdmin/service/Company/Category/categor
 import { InventoryItem } from '../../../entity/inventory-item.entity';
 import { InventoryLog } from '../../../entity/inventory-log.entity';
 import { InventoryDeleted } from '../../../entity/inventory-deleted.entity';
+import { GetAuditLogsQueryDto } from 'src/SuperAdmin/dto/login-user/Inventory/get-audit-logs-query.dto';
 
 interface InventoryRow {
   part_number: string;
@@ -601,54 +602,64 @@ export class InventoryService {
   // AUDIT LOGS
   // ───────────────────────────────────────────────────────────────────────────
 
-  async getAuditLogs(
-    jwtUser: JwtUser,
-    page = 1,
-    limit = 20,
-    partNumber?: string,
-  ) {
-    this.checkAccess(jwtUser);
-    const companyId = this.getCompanyId(jwtUser);
+  async getAuditLogs(jwtUser: JwtUser, query: GetAuditLogsQueryDto) {
+  this.checkAccess(jwtUser);
+  const companyId = this.getCompanyId(jwtUser);
 
-    const queryBuilder = this.logRepo
-      .createQueryBuilder('log')
-      .where('log.comp_story_id = :companyId', { companyId });
+  const { page, limit, partNumber, search } = query;
 
-    if (partNumber) {
-      queryBuilder.andWhere('log.part_number = :partNumber', { partNumber });
-    }
+  const queryBuilder = this.logRepo
+    .createQueryBuilder('log')
+    .where('log.comp_story_id = :companyId', { companyId });
 
-    queryBuilder.orderBy('log.created_at', 'DESC');
+  if (partNumber) {
+    queryBuilder.andWhere('log.part_number = :partNumber', { partNumber });
+  }
+  if (search) {
+    queryBuilder.andWhere('log.part_number LIKE :search', { search: `%${search}%` });
+  }
 
-    const offset = (page - 1) * limit;
+  queryBuilder.orderBy('log.created_at', 'DESC');
+
+  const shouldPaginate = page !== undefined && limit !== undefined;
+
+  if (shouldPaginate) {
     const [rawLogs, total] = await queryBuilder
-      .skip(offset)
+      .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
 
-    const enriched = await Promise.all(
-      rawLogs.map(async (log: any) => {
-        const changesObj = log.changes ? JSON.parse(log.changes) : null;
+    const enriched = await Promise.all(rawLogs.map(async (log: any) => {
+      const changesObj = log.changes ? JSON.parse(log.changes) : null;
+      return {
+        id: log.id,
+        part_number: log.part_number,
+        action: log.action,
+        changed_by_name: await this.getUserName(log.changed_by),
+        description: this.generateChangeDescription(log.action, changesObj),
+        created_at: log.created_at,
+      };
+    }));
 
-        return {
-          id: log.id,
-          part_number: log.part_number,
-          action: log.action,
-          changed_by_name: await this.getUserName(log.changed_by),
-          description: this.generateChangeDescription(log.action, changesObj),
-          created_at: log.created_at,
-        };
-      }),
-    );
+    return ApiResponse.paginated(enriched, total, page, limit, 'Audit logs fetched successfully');
+  } else {
+    const rawLogs = await queryBuilder.getMany();
 
-    return ApiResponse.paginated(
-      enriched,
-      total,
-      page,
-      limit,
-      'Audit logs fetched successfully',
-    );
+    const enriched = await Promise.all(rawLogs.map(async (log: any) => {
+      const changesObj = log.changes ? JSON.parse(log.changes) : null;
+      return {
+        id: log.id,
+        part_number: log.part_number,
+        action: log.action,
+        changed_by_name: await this.getUserName(log.changed_by),
+        description: this.generateChangeDescription(log.action, changesObj),
+        created_at: log.created_at,
+      };
+    }));
+
+    return ApiResponse.success(enriched, 'Audit logs fetched successfully');
   }
+}
 
   // ───────────────────────────────────────────────────────────────────────────
   // ARCHIVE MANAGEMENT

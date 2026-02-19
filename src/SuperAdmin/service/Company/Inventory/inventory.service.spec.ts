@@ -453,59 +453,156 @@ describe('InventoryService', () => {
   });
 
   // ═══════════════════════════════════════════════════════════════
-  // AUDIT LOGS
-  // ═══════════════════════════════════════════════════════════════
-  describe('getAuditLogs', () => {
-    it('should throw ForbiddenException for unauthorized roles', async () => {
-      await expect(service.getAuditLogs(supervisorUser)).rejects.toThrow(ForbiddenException);
-    });
+// AUDIT LOGS
+// ═══════════════════════════════════════════════════════════════
+describe('getAuditLogs', () => {
+  // Reusable log fixture
+  const sampleLog = {
+    id: 1,
+    part_number: 'PN-001',
+    action: 'CREATE',
+    changed_by: 'MANA-001',
+    changes: null,
+    created_at: new Date(),
+  };
 
-    it('should return paginated audit logs', async () => {
-      const logs = [
-        {
-          id: 1,
-          part_number: 'PN-001',
-          action: 'CREATE',
-          changed_by: 'MANA-001',
-          changes: null,
-          created_at: new Date(),
-        },
-      ];
-      const qb: any = {
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        skip: jest.fn().mockReturnThis(),
-        take: jest.fn().mockReturnThis(),
-        getManyAndCount: jest.fn().mockResolvedValue([logs, 1]),
-      };
-      mockLogRepo.createQueryBuilder.mockReturnValueOnce(qb);
-      mockDataSource.query.mockResolvedValue([{ name: 'John Manager' }]);
+  function mockAuditQb(logs: any[] = [], total = 0) {
+    const qb: any = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue(logs),
+      getManyAndCount: jest.fn().mockResolvedValue([logs, total]),
+    };
+    mockLogRepo.createQueryBuilder.mockReturnValueOnce(qb);
+    return qb;
+  }
 
-      const result = await service.getAuditLogs(companyAdmin, 1, 20);
-      const payload = result.data as any;
-      expect(payload.items).toHaveLength(1);
-      expect(payload.pagination.total).toBe(1);
-    });
-
-    it('should filter by partNumber when provided', async () => {
-      const qb: any = {
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        skip: jest.fn().mockReturnThis(),
-        take: jest.fn().mockReturnThis(),
-        getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
-      };
-      mockLogRepo.createQueryBuilder.mockReturnValueOnce(qb);
-
-      await service.getAuditLogs(companyAdmin, 1, 20, 'PN-001');
-      expect(qb.andWhere).toHaveBeenCalledWith(
-        'log.part_number = :partNumber',
-        { partNumber: 'PN-001' },
-      );
-    });
+  it('should throw ForbiddenException for unauthorized roles', async () => {
+    await expect(
+      service.getAuditLogs(supervisorUser, {}),
+    ).rejects.toThrow(ForbiddenException);
   });
+
+  it('should return paginated logs when page and limit are provided', async () => {
+    const qb = mockAuditQb([sampleLog], 1);
+    mockDataSource.query.mockResolvedValue([{ name: 'John Manager' }]);
+
+    const result = await service.getAuditLogs(companyAdmin, { page: 1, limit: 20 });
+
+    const payload = result.data as any;
+    expect(payload.items).toHaveLength(1);
+    expect(payload.pagination.total).toBe(1);
+    expect(payload.pagination.page).toBe(1);
+    expect(payload.pagination.limit).toBe(20);
+    expect(qb.skip).toHaveBeenCalledWith(0);
+    expect(qb.take).toHaveBeenCalledWith(20);
+  });
+
+  it('should return all logs without pagination when page/limit are absent', async () => {
+    const qb = mockAuditQb([sampleLog, { ...sampleLog, id: 2 }]);
+    mockDataSource.query.mockResolvedValue([{ name: 'John Manager' }]);
+
+    const result = await service.getAuditLogs(companyAdmin, {});
+
+    const data = result.data as any[];
+    expect(data).toHaveLength(2);
+    expect(qb.getManyAndCount).not.toHaveBeenCalled();
+    expect(qb.getMany).toHaveBeenCalled();
+  });
+
+  it('should filter by exact partNumber when provided', async () => {
+    const qb = mockAuditQb([], 0);
+
+    await service.getAuditLogs(companyAdmin, { partNumber: 'PN-001' });
+
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      'log.part_number = :partNumber',
+      { partNumber: 'PN-001' },
+    );
+  });
+
+  it('should filter by search term (partial part number) when provided', async () => {
+    const qb = mockAuditQb([], 0);
+
+    await service.getAuditLogs(companyAdmin, { search: 'PN' });
+
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      'log.part_number LIKE :search',
+      { search: '%PN%' },
+    );
+  });
+
+  it('should enrich each log with the changed_by user name', async () => {
+    mockAuditQb([sampleLog], 1);
+    mockDataSource.query.mockResolvedValue([{ name: 'John Manager' }]);
+
+    const result = await service.getAuditLogs(companyAdmin, { page: 1, limit: 20 });
+
+    const payload = result.data as any;
+    expect(payload.items[0].changed_by_name).toBe('John Manager');
+  });
+
+  it('should fall back to story_id when user name cannot be found', async () => {
+    mockAuditQb([sampleLog], 1);
+    mockDataSource.query.mockResolvedValue([]); // no user found
+
+    const result = await service.getAuditLogs(companyAdmin, { page: 1, limit: 20 });
+
+    const payload = result.data as any;
+    // getUserName returns storyId as fallback
+    expect(payload.items[0].changed_by_name).toBe('MANA-001');
+  });
+
+  it('should generate a correct description for CREATE action', async () => {
+    mockAuditQb([{ ...sampleLog, action: 'CREATE' }], 1);
+    mockDataSource.query.mockResolvedValue([{ name: 'Admin' }]);
+
+    const result = await service.getAuditLogs(companyAdmin, { page: 1, limit: 20 });
+
+    const payload = result.data as any;
+    expect(payload.items[0].description).toBe('Item created');
+  });
+
+  it('should generate a correct description for DELETE action', async () => {
+    mockAuditQb([{ ...sampleLog, action: 'DELETE' }], 1);
+    mockDataSource.query.mockResolvedValue([{ name: 'Admin' }]);
+
+    const result = await service.getAuditLogs(companyAdmin, { page: 1, limit: 20 });
+
+    const payload = result.data as any;
+    expect(payload.items[0].description).toBe('Item deleted');
+  });
+
+  it('should generate a correct description for PRELOAD_TOGGLE action', async () => {
+    const toggleLog = {
+      ...sampleLog,
+      action: 'PRELOAD_TOGGLE',
+      changes: JSON.stringify({ is_mobile_preload: { from: false, to: true } }),
+    };
+    mockAuditQb([toggleLog], 1);
+    mockDataSource.query.mockResolvedValue([{ name: 'Admin' }]);
+
+    const result = await service.getAuditLogs(companyAdmin, { page: 1, limit: 20 });
+
+    const payload = result.data as any;
+    expect(payload.items[0].description).toContain('enabled');
+  });
+
+  it('should use Comp_Story_id as companyId for manager role', async () => {
+    const qb = mockAuditQb([], 0);
+    mockDataSource.query.mockResolvedValue([]);
+
+    await service.getAuditLogs(managerUser, {});
+
+    expect(qb.where).toHaveBeenCalledWith(
+      'log.comp_story_id = :companyId',
+      { companyId: 'COMP-001' },
+    );
+  });
+});
 
   // ═══════════════════════════════════════════════════════════════
   // GET ARCHIVED ITEMS

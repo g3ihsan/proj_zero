@@ -25,6 +25,7 @@ import { InventoryImportService, ValidatedRow } from 'src/SuperAdmin/service/Com
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import * as fs from 'fs';
+import { GetAuditLogsQueryDto } from 'src/SuperAdmin/dto/login-user/Inventory/get-audit-logs-query.dto';
 
 // ─── Shared multer config ─────────────────────────────────────────────────────
 const csvFileInterceptor = FileInterceptor('file', {
@@ -76,19 +77,12 @@ export class InventoryController {
 
   // ── AUDIT LOGS ───────────────────────────────────────────────────────────────
   @Get('logs')
-  getAuditLogs(
-    @Req() req: RequestWithUser,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('partNumber') partNumber?: string,
-  ) {
-    return this.inventoryService.getAuditLogs(
-      req.user,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 20,
-      partNumber,
-    );
-  }
+getAuditLogs(
+  @Query() query: GetAuditLogsQueryDto,
+  @Req() req: RequestWithUser,
+) {
+  return this.inventoryService.getAuditLogs(req.user, query);
+}
 
   // ── GET ONE ──────────────────────────────────────────────────────────────────
   @Get(':partNumber')
