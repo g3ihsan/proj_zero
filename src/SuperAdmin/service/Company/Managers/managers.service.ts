@@ -77,346 +77,237 @@ export class ManagersService {
   // -------------------------------------------------------------
   // CREATE MANAGER
   // -------------------------------------------------------------
-  // async create(dto: CreateManagerDto, jwtUser: JwtUser) {
-  //   this.checkSuperAdmin(jwtUser);
-  //   const storyId = jwtUser.story_id;
-
-  //   try {
-  //     // Check if email already exists
-  //     const existingUser = await this.userRepo.findOne({
-  //       where: { email: dto.email, Comp_Story_id: storyId },
-  //     });
-
-  //     if (existingUser) {
-  //       throw new ConflictException(
-  //         `Email '${dto.email}' is already in use. Please use a different email address.`,
-  //       );
-  //     }
-
-  //     // Get last manager for this company to generate next code
-  //     const lastManager = await this.managerRepo.findOne({
-  //       where: { comp_story_id: storyId },
-  //       order: { id: 'DESC' },
-  //     });
-
-  //     const nextCode = this.generateNextCode(lastManager?.Story_id);
-
-  //     // Create user login
-  //     const rawPassword = this.generateStrongPassword();
-  //     const hashed = await bcrypt.hash(rawPassword, 10);
-
-  //     // const newUser = this.userRepo.create({
-  //     //   email: dto.email,
-  //     //   Story_id: nextCode,
-  //     //   password: hashed,
-  //     //   role: 3,
-  //     //   Comp_Story_id: storyId,
-  //     // });
-
-  //     //await this.userRepo.save(newUser);
-
-  //     // Create manager in unified table
-  //     // const manager = this.managerRepo.create({
-  //     //   Story_id: nextCode,
-  //     //   first_name: dto.firstName,
-  //     //   last_name: dto.lastName,
-  //     //   email: dto.email,
-  //     //   phone: dto.phone || undefined,  // Use undefined for optional fields, not null
-  //     //   comp_story_id: storyId,
-  //     // });
-
-  //     // await this.managerRepo.save(manager);
-
-  //     await this.dataSource
-  // .createQueryBuilder()
-  // .insert()
-  // .into(Manager)
-  // .values({
-  //   Story_id: nextCode,
-  //   first_name: dto.firstName,
-  //   last_name: dto.lastName,
-  //   email: dto.email,
-  //   phone: dto.phone || undefined,
-  //   comp_story_id: storyId,
-  // })
-  // .orUpdate(
-  //   ['first_name', 'last_name', 'email', 'phone'], // columns to update if duplicate
-  //   ['Story_id', 'comp_story_id']                  // unique constraint columns
-  // )
-  // .execute();
-
-  //     // Create user profile
-  //     try {
-  //       // await this.userProfileService.createUserProfile({
-  //       //   Story_id: nextCode,
-  //       //   name: `${dto.firstName} ${dto.lastName}`,
-  //       //   email: dto.email,
-  //       //   phone: dto.phone,
-  //       //   Comp_Story_id: storyId,
-  //       //   role: 3, // Manager role
-  //       // });
-  //       this.logger.log(`User profile created for manager: ${nextCode}`);
-  //     } catch (error) {
-  //       this.logger.error(`Failed to create user profile for manager ${nextCode}: ${error.message}`);
-  //       // Don't fail the entire creation if profile creation fails
-  //     }
-
-  //     // Send account email to manager
-  //     const forgotPasswordUrl = 'http://localhost:5173/forgot-password';
-
-  //     const emailHtml = `
-  //       <h2>Welcome to the System</h2>
-
-  //       <p>Hello ${dto.firstName},</p>
-
-  //       <p>Your <strong>Manager account</strong> has been successfully created.</p>
-
-  //       <p>
-  //         To activate your account and set your password, please click the link below:
-  //       </p>
-
-  //       <p>
-  //         <a href="${forgotPasswordUrl}">
-  //           Set Your Password
-  //         </a>
-  //       </p>
-
-  //       <p>
-  //         Enter your registered email address and follow the instructions to create a new password.
-  //       </p>
-
-  //       <br/>
-
-  //       <small>
-  //         If you did not expect this email, please contact your administrator.
-  //       </small>
-  //     `;
-
-  //     try {
-  //       this.mailgunService.sendEmail(
-  //         dto.email,
-  //         'Your Manager Account Has Been Created',
-  //         emailHtml,
-  //       );
-  //     } catch (err) {
-  //       this.logger.error(`Failed to send manager creation email: ${err.message}`);
-  //     }
-
-  //     return {
-  //       message: 'Manager created successfully',
-  //       managerCode: nextCode,
-  //       originalPassword: rawPassword,
-  //     };
-  //   } catch (error) {
-  //     // Handle duplicate email error from database
-  //     if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
-  //       throw new ConflictException(
-  //         `Email '${dto.email}' is already in use. Please use a different email address.`,
-  //       );
-  //     }
-
-  //     // If it's already a known exception, re-throw it
-  //     if (
-  //       error instanceof ConflictException ||
-  //       error instanceof BadRequestException ||
-  //       error instanceof ForbiddenException
-  //     ) {
-  //       throw error;
-  //     }
-
-  //     // Log unexpected errors
-  //     console.error('Error creating manager:', error);
-  //     throw new BadRequestException(
-  //       'Failed to create manager. Please try again or contact support.',
-  //     );
-  //   }
-  // }
-
   async create(dto: CreateManagerDto, jwtUser: JwtUser) {
-    this.checkSuperAdmin(jwtUser);
-    const storyId = jwtUser.story_id;
+  this.checkSuperAdmin(jwtUser);
+  const storyId = jwtUser.story_id;
 
-    try {
-      // Check if email already exists
-      // const existingUser = await this.userRepo.findOne({
-      //   where: { email: dto.email, Comp_Story_id: storyId },
-      // });
+  try {
+    const deletedManager = await this.managerRepo
+      .createQueryBuilder('m')
+      .withDeleted()
+      .where('m.email = :email', { email: dto.email })
+      .andWhere('m.deleted_at IS NOT NULL')
+      .getOne();
 
-      // console.log('Existing User:', existingUser);
-
-      // if (existingUser) {
-      //   throw new ConflictException(
-      //     `Email '${dto.email}' is already in use.`,
-      //   );
-      // }
-
-      const globalEmailCheck = await this.userRepo.findOne({
-        where: { email: dto.email },
-      });
-
-      if (globalEmailCheck) {
-        // Check if it's in the same company or different company
-        if (globalEmailCheck.Comp_Story_id === storyId) {
-          throw new ConflictException(
-            `Email '${dto.email}' is already in use in your company.`,
-          );
-        } else {
-          throw new ConflictException(
-            `Email '${dto.email}' is already registered in the system. ` +
-              `Please use a different email address.`,
-          );
-        }
-      }
-
-      // Get last manager for this company
-      const lastManager = await this.managerRepo.findOne({
-        where: { comp_story_id: storyId },
-        order: { id: 'DESC' },
-      });
-
-      const nextCode = this.generateNextCode(lastManager?.Story_id);
-
+    if (deletedManager) {
       const rawPassword = this.generateStrongPassword();
       const hashed = await bcrypt.hash(rawPassword, 10);
 
-      // ONE TRANSACTION FOR EVERYTHING
       await this.dataSource.transaction(async (entityManager) => {
-        const duplicateCheck = await entityManager.findOne(User, {
-          where: [
-            { email: dto.email }, // Global check
-            { Story_id: nextCode, Comp_Story_id: storyId }, // Story_id check
-          ],
-        });
+        // Restore manager row with updated data
+        await entityManager
+          .createQueryBuilder()
+          .update(Manager)
+          .set({
+            first_name: dto.firstName,
+            last_name: dto.lastName,
+            phone: dto.phone || undefined,
+            deleted_at: null,
+          })
+          .where('id = :id', { id: deletedManager.id })
+          .execute();
 
-        if (duplicateCheck) {
-          throw new ConflictException(
-            duplicateCheck.email === dto.email
-              ? `Email '${dto.email}' is already in use.`
-              : 'User already exists.',
-          );
-        }
+        // Restore user login with new password
+        await entityManager
+          .createQueryBuilder()
+          .update(User)
+          .set({
+            password: hashed,
+            isActive: true,
+            deletedAt: null,
+          })
+          .where('Story_id = :storyId', { storyId: deletedManager.Story_id })
+          .execute();
 
-        /* ---------------- USER TABLE ---------------- */
+        // Restore user profile with updated data
+        await entityManager
+          .createQueryBuilder()
+          .update(UserProfile)
+          .set({
+            name: `${dto.firstName} ${dto.lastName}`,
+            phone: dto.phone || undefined,
+            deletedAt: null,
+          })
+          .where('Story_id = :storyId', { storyId: deletedManager.Story_id })
+          .execute();
+      });
 
-        const userData = {
+      // Send welcome email with new password
+      const forgotPasswordUrl = 'http://localhost:5173/forgot-password';
+      const emailHtml = `
+        <h2>Welcome Back</h2>
+        <p>Hello ${dto.firstName},</p>
+        <p>Your <strong>Manager account</strong> has been restored.</p>
+        <p>
+          <a href="${forgotPasswordUrl}">Set Your Password</a>
+        </p>
+        <small>If you did not expect this email, contact admin.</small>
+      `;
+
+      try {
+        this.mailgunService.sendEmail(
+          dto.email,
+          'Your Manager Account Has Been Restored',
+          emailHtml,
+        );
+      } catch (err) {
+        this.logger.error(`Failed to send restore email: ${err.message}`);
+      }
+
+      return {
+        message: 'Manager restored successfully',
+        managerCode: deletedManager.Story_id,
+        originalPassword: rawPassword,
+      };
+    }
+
+    const globalEmailCheck = await this.userRepo
+      .createQueryBuilder('u')
+      .withDeleted()
+      .where('u.email = :email', { email: dto.email })
+      .andWhere('u.deletedAt IS NULL')
+      .getOne();
+
+    if (globalEmailCheck) {
+      if (globalEmailCheck.Comp_Story_id === storyId) {
+        throw new ConflictException(
+          `Email '${dto.email}' is already in use in your company.`,
+        );
+      } else {
+        throw new ConflictException(
+          `Email '${dto.email}' is already registered in the system. ` +
+            `Please use a different email address.`,
+        );
+      }
+    }
+
+    const lastManager = await this.managerRepo
+      .createQueryBuilder('m')
+      .withDeleted()
+      .where('m.comp_story_id = :storyId', { storyId })
+      .orderBy('m.id', 'DESC')
+      .getOne();
+
+    const nextCode = this.generateNextCode(lastManager?.Story_id);
+
+    const rawPassword = this.generateStrongPassword();
+    const hashed = await bcrypt.hash(rawPassword, 10);
+
+    await this.dataSource.transaction(async (entityManager) => {
+      const duplicateCheck = await entityManager
+        .createQueryBuilder(User, 'u')
+        .withDeleted()
+        .where('u.email = :email AND u.deletedAt IS NULL', { email: dto.email })
+        .orWhere('u.Story_id = :nextCode AND u.Comp_Story_id = :storyId AND u.deletedAt IS NULL', { nextCode, storyId })
+        .getOne();
+
+      if (duplicateCheck) {
+        throw new ConflictException(
+          duplicateCheck.email === dto.email
+            ? `Email '${dto.email}' is already in use.`
+            : 'User already exists.',
+        );
+      }
+
+      /* ---------------- USER TABLE ---------------- */
+      await entityManager
+        .createQueryBuilder()
+        .insert()
+        .into(User)
+        .values({
           email: dto.email,
           Story_id: nextCode,
           password: hashed,
           role: 3,
           Comp_Story_id: storyId,
-        };
+        })
+        .orUpdate(['email', 'password', 'role'], ['Story_id', 'Comp_Story_id'])
+        .execute();
 
-        console.log('User Insert Data:', userData);
-
-        await entityManager
-          .createQueryBuilder()
-          .insert()
-          .into(User)
-          .values(userData)
-          .orUpdate(
-            ['email', 'password', 'role'],
-            ['Story_id', 'Comp_Story_id'],
-          )
-          .execute();
-
-        /* ---------------- MANAGER TABLE ---------------- */
-        const managerData = {
+      /* ---------------- MANAGER TABLE ---------------- */
+      await entityManager
+        .createQueryBuilder()
+        .insert()
+        .into(Manager)
+        .values({
           Story_id: nextCode,
           first_name: dto.firstName,
           last_name: dto.lastName,
           email: dto.email,
           phone: dto.phone || undefined,
           comp_story_id: storyId,
-        };
+        })
+        .orUpdate(
+          ['first_name', 'last_name', 'email', 'phone'],
+          ['Story_id', 'comp_story_id'],
+        )
+        .execute();
 
-        console.log('manager Insert Data:', managerData);
-
-        await entityManager
-          .createQueryBuilder()
-          .insert()
-          .into(Manager)
-          .values(managerData)
-          .orUpdate(
-            ['first_name', 'last_name', 'email', 'phone'],
-            ['Story_id', 'comp_story_id'],
-          )
-          .execute();
-
-        /* ---------------- USER PROFILE TABLE ---------------- */
-        const userProfileData = {
+      /* ---------------- USER PROFILE TABLE ---------------- */
+      await entityManager
+        .createQueryBuilder()
+        .insert()
+        .into(UserProfile)
+        .values({
           Story_id: nextCode,
           name: `${dto.firstName} ${dto.lastName}`,
           email: dto.email,
           phone: dto.phone || undefined,
           Comp_Story_id: storyId,
           role: 3,
-        };
+        })
+        .orUpdate(
+          ['name', 'email', 'phone', 'role'],
+          ['Story_id', 'Comp_Story_id'],
+        )
+        .execute();
+    });
 
-        console.log('user profile Insert Data:', userProfileData);
-
-        await entityManager
-          .createQueryBuilder()
-          .insert()
-          .into(UserProfile)
-          .values(userProfileData)
-          .orUpdate(
-            ['name', 'email', 'phone', 'role'],
-            ['Story_id', 'Comp_Story_id'],
-          )
-          .execute();
-      });
-
-      /* ---------------- SEND EMAIL (outside transaction) ---------------- */
-
-      const forgotPasswordUrl = 'http://localhost:5173/forgot-password';
-
-      const emailHtml = `
+    /* ---------------- SEND EMAIL ---------------- */
+    const forgotPasswordUrl = 'http://localhost:5173/forgot-password';
+    const emailHtml = `
       <h2>Welcome to the System</h2>
       <p>Hello ${dto.firstName},</p>
       <p>Your <strong>Manager account</strong> has been successfully created.</p>
       <p>
-        <a href="${forgotPasswordUrl}">
-          Set Your Password
-        </a>
+        <a href="${forgotPasswordUrl}">Set Your Password</a>
       </p>
       <small>If you did not expect this email, contact admin.</small>
     `;
 
-      try {
-        this.mailgunService.sendEmail(
-          dto.email,
-          'Your Manager Account Has Been Created',
-          emailHtml,
-        );
-      } catch (err) {
-        this.logger.error(`Failed to send email: ${err.message}`);
-      }
-
-      return {
-        message: 'Manager created successfully',
-        managerCode: nextCode,
-        originalPassword: rawPassword,
-      };
-    } catch (error) {
-      if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
-        throw new ConflictException(`Email '${dto.email}' is already in use.`);
-      }
-
-      if (
-        error instanceof ConflictException ||
-        error instanceof BadRequestException ||
-        error instanceof ForbiddenException
-      ) {
-        throw error;
-      }
-
-      console.error('Error creating manager:', error);
-
-      throw new BadRequestException(
-        'Failed to create manager. Please try again.',
+    try {
+      this.mailgunService.sendEmail(
+        dto.email,
+        'Your Manager Account Has Been Created',
+        emailHtml,
       );
+    } catch (err) {
+      this.logger.error(`Failed to send email: ${err.message}`);
     }
+
+    return {
+      message: 'Manager created successfully',
+      managerCode: nextCode,
+      originalPassword: rawPassword,
+    };
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
+      throw new ConflictException(`Email '${dto.email}' is already in use.`);
+    }
+
+    if (
+      error instanceof ConflictException ||
+      error instanceof BadRequestException ||
+      error instanceof ForbiddenException
+    ) {
+      throw error;
+    }
+
+    console.error('Error creating manager:', error);
+    throw new BadRequestException('Failed to create manager. Please try again.');
   }
+}
+
 
   // -------------------------------------------------------------
   // GET ALL MANAGERS
@@ -572,34 +463,27 @@ export class ManagersService {
   // DELETE MANAGER
   // -------------------------------------------------------------
   async removeByStoryId(storyId: string, jwtUser: JwtUser) {
-    this.checkSuperAdmin(jwtUser);
+  this.checkSuperAdmin(jwtUser);
+  const manager = await this.findOne(storyId, jwtUser);
 
-    const manager = await this.findOne(storyId, jwtUser);
-
-    // Delete user profile BEFORE deleting user
-    try {
-      await this.userProfileService.deleteUserProfile(storyId);
-      this.logger.log(`User profile deleted for manager: ${storyId}`);
-    } catch (error) {
-      this.logger.error(
-        `Failed to delete user profile for manager ${storyId}: ${error.message}`,
-      );
-      // Continue with deletion even if profile deletion fails
-    }
-
-    // Delete user login
-    const user = await this.userRepo.findOne({
-      where: { Story_id: manager.Story_id },
-    });
-    if (user) {
-      await this.userRepo.remove(user);
-    }
-
-    // Delete from managers table
-    await this.managerRepo.remove(manager);
-
-    return { message: 'Manager deleted successfully' };
+  // Soft delete user login
+  const user = await this.userRepo.findOne({ where: { Story_id: manager.Story_id } });
+  if (user) {
+    await this.userRepo.softRemove(user);
   }
+
+  // Soft delete user profile
+  try {
+    await this.userProfileService.softDeleteUserProfile(storyId);
+  } catch (error) {
+    this.logger.error(`Failed to soft delete profile: ${error.message}`);
+  }
+
+  // Soft delete manager
+  await this.managerRepo.softRemove(manager);
+
+  return { message: 'Manager deleted successfully' };
+}
 
   // -------------------------------------------------------------
   // ACTIVATE/DEACTIVATE MANAGER

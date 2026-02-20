@@ -5,6 +5,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Unique,
+  DeleteDateColumn,
 } from 'typeorm';
 
 @Entity({ name: 'supervisors' })
@@ -37,4 +38,7 @@ export class Supervisor {
 
   @UpdateDateColumn({ type: 'timestamp' })
   updated_at: Date;
+
+  @DeleteDateColumn({ type: 'datetime', nullable: true, name: 'deleted_at' })
+  deleted_at: Date | null;
 }

@@ -7,6 +7,7 @@ import {
   BeforeInsert,
   BeforeUpdate,
   Unique,
+  DeleteDateColumn,
 } from 'typeorm';
 
 export type UserRole = 'user' | 'Company Admin' | 'superadmin' | 'supervisor';
@@ -50,6 +51,9 @@ export class User {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @DeleteDateColumn({ type: 'datetime', nullable: true, name: 'deleted_at' })
+  deletedAt: Date | null;
 
   // AUTOMATIC PASSWORD HASHING
   @BeforeInsert()

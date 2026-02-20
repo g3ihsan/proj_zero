@@ -56,6 +56,20 @@ export class UserProfileService {
     }
   }
 
+  // restore profile
+async softDeleteUserProfile(storyId: string): Promise<void> {
+  const profile = await this.findByStoryId(storyId);
+  await this.userProfileRepository.softRemove(profile);
+}
+
+async restoreUserProfile(storyId: string): Promise<void> {
+  await this.userProfileRepository
+    .createQueryBuilder()
+    .restore()
+    .where('Story_id = :storyId', { storyId })
+    .execute();
+}
+
 // Delete user profile
   async deleteUserProfile(Story_id: string): Promise<void> {
     try {

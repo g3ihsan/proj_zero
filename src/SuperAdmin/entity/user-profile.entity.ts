@@ -6,6 +6,7 @@ import {
   UpdateDateColumn,
   Index,
   Unique,
+  DeleteDateColumn,
 } from 'typeorm';
 
 @Entity('user_profile')
@@ -38,4 +39,7 @@ export class UserProfile {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @DeleteDateColumn({ type: 'datetime', nullable: true, name: 'deleted_at' })
+  deletedAt: Date | null;
 }
