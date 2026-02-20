@@ -14,6 +14,10 @@ import { SupervisorsdashboardModule } from './SuperAdmin/module/SuperUser/Dashbo
 import { ManagerdashboardModule } from './SuperAdmin/module/Managers/Dashboard/managerdashboard.module';
 import { PasswordresetModule } from './SuperAdmin/module/passwordreset.module';
 import { UsersListModule } from './SuperAdmin/module/Company/users-list.module';
+import { CommonModule } from './common/common.module';
+import { InventoryModule } from './SuperAdmin/module/Company/Inventory/inventory.module';
+import { CategoryModule } from './SuperAdmin/module/Company/Category/category.module';
+import { UserProfileModule } from './SuperAdmin/module/UserProfile/user-profile.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -26,6 +30,7 @@ import { UsersListModule } from './SuperAdmin/module/Company/users-list.module';
       ],
     }),
     DatabaseModule,
+    CommonModule,
     UserLoginModule,
     SeederModule,
     CompanyModule,
@@ -36,7 +41,10 @@ import { UsersListModule } from './SuperAdmin/module/Company/users-list.module';
     ManagerdashboardModule,
     SupervisorsdashboardModule,
     PasswordresetModule,
-    UsersListModule
+    UsersListModule,
+    CategoryModule,
+    InventoryModule,
+    UserProfileModule
   ],
   controllers: [AppController],
   providers: [AppService],

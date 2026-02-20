@@ -25,6 +25,7 @@ export class DefaultUserSeeder implements OnModuleInit {
     await this.userRepo.save({
       user: 'AUTH-002',
       email: 'admin@system.com',
+      name: "Super Admin",
       password: hashed,
       role: 1,
       isActive: true,

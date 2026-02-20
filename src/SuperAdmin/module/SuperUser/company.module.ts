@@ -4,9 +4,10 @@ import { Company } from '../../entity/company.entity';
 import { CompanyService } from '../../service/SuperUser/company.service';
 import { CompanyController } from '../../controller/SuperUser/company.controller';
 import { User } from '../../service/user-login.service';
+import { UserProfileModule } from '../UserProfile/user-profile.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Company, User])],
+  imports: [TypeOrmModule.forFeature([Company, User]), UserProfileModule],
   controllers: [CompanyController],
   providers: [CompanyService],
 })

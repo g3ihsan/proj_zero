@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,15 +12,20 @@ import { CreateCompanyDto } from '../../dto/login-user/create-company.dto';
 import { User } from '../../entity/user.entity';
 import * as bcrypt from 'bcrypt';
 import { PasswordResetDto } from 'src/SuperAdmin/dto/login-user/passwordreset.dto';
+import { UserProfileService } from '../UserProfile/user-profile.service';
 
 @Injectable()
 export class CompanyService {
+  private readonly logger = new Logger(CompanyService.name);
+
   constructor(
     @InjectRepository(Company)
     private readonly companyRepo: Repository<Company>,
 
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+
+    private readonly userProfileService: UserProfileService,
   ) {}
 
   // ===================================================
@@ -97,6 +103,20 @@ export class CompanyService {
 
     await this.userRepo.save(newUser);
 
+    try {
+      await this.userProfileService.createUserProfile({
+        Story_id: newStoryId,
+        name: `${dto.contactFirstName} ${dto.contactLastName}`,
+        email: dto.contactEmail,
+        phone: dto.contactPhone,
+        Comp_Story_id: newStoryId,
+        role: 2,
+      });
+      this.logger.log(`User profile created for company: ${newStoryId}`);
+    } catch (error) {
+      this.logger.error(`Failed to create user profile for ${newStoryId}: ${error.message}`);
+    }
+
     return {
       message: 'Company & User created successfully',
       Story_id: newStoryId,
@@ -142,7 +162,16 @@ export class CompanyService {
     }
 
     Object.assign(company, updateDto);
-    return await this.companyRepo.save(company);
+    const updatedCompany = await this.companyRepo.save(company);
+
+    try {
+      await this.userProfileService.syncFromCompany(storyId);
+      this.logger.log(`User profile synced for company: ${storyId}`);
+    } catch (error) {
+      this.logger.error(`Failed to sync user profile for ${storyId}: ${error.message}`);
+    }
+
+    return updatedCompany;
   }
 
   // ===================================================
@@ -162,6 +191,15 @@ export class CompanyService {
       throw new NotFoundException(`Company with Story_id ${storyId} not found`);
     }
 
+    // Delete user profile BEFORE deleting user and company
+    try {
+      await this.userProfileService.deleteUserProfile(storyId);
+      this.logger.log(`User profile deleted for company: ${storyId}`);
+    } catch (error) {
+      this.logger.error(`Failed to delete user profile for ${storyId}: ${error.message}`);
+      // Continue with deletion even if profile deletion fails
+    }
+
     await this.userRepo.delete({ Story_id: storyId });
     await this.companyRepo.delete({ Story_id: storyId });
 
@@ -169,6 +207,7 @@ export class CompanyService {
       message: `Company and User with Story_id ${storyId} deleted successfully`,
     };
   }
+
   async companyPasswordReset(
     story_id: string,
     dto: PasswordResetDto,
@@ -208,7 +247,6 @@ export class CompanyService {
       throw new NotFoundException('User not found');
     }
 
-    // Toggle isActive (true → false, false → true)
     const newStatus = !user.isActive;
 
     await this.userRepo.update({ Story_id: story_id }, { isActive: newStatus });
