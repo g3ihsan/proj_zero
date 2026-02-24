@@ -1,4 +1,13 @@
-import { Controller, Get, Query, UseGuards, Req, Post, Body } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  UseGuards,
+  Req,
+  Post,
+  Body,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { GetUsersListDto } from '../../dto/login-user/get-users-list.dto';
 import { UsersListService } from '../../service/Company/users-list.service';
@@ -24,26 +33,24 @@ export class UsersListController {
     @Body() dto: ArchiveUserDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.usersListService.archiveUser(dto.storyId, req.user);
+    return this.usersListService.archiveUser(dto.id, req.user);
   }
 
-  // Unarchive User (Set isActive = true)
   @UseGuards(JwtAuthGuard)
   @Post('unarchive')
   async unarchiveUser(
     @Body() dto: ArchiveUserDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.usersListService.unarchiveUser(dto.storyId, req.user);
+    return this.usersListService.unarchiveUser(dto.id, req.user);
   }
 
-  // Get User Status
   @UseGuards(JwtAuthGuard)
   @Get('status')
   async getUserStatus(
-    @Query('storyId') storyId: string,
+    @Query('id', ParseIntPipe) id: number,
     @Req() req: RequestWithUser,
   ) {
-    return this.usersListService.getUserStatus(storyId, req.user);
+    return this.usersListService.getUserStatus(id, req.user);
   }
 }

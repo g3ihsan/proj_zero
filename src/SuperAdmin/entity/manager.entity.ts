@@ -4,19 +4,28 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  Unique,
   DeleteDateColumn,
+  Unique,
+  Index,
 } from 'typeorm';
 
 @Entity({ name: 'managers' })
-@Unique(['Story_id', 'comp_story_id']) // Story_id unique per company
-@Unique(['email'])
+@Unique(['story_id', 'comp_id'])  // story_id unique per company
+@Unique(['email'])                 // email globally unique
 export class Manager {
-  @PrimaryGeneratedColumn()
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id: number;
 
-  @Column({ type: 'varchar', length: 50 })
-  Story_id: string;
+  @Column({ type: 'varchar', length: 255 })
+  story_id: string;
+
+  @Index()
+  @Column({ type: 'bigint', nullable: false, name: 'user_id' })
+  user_id: number;
+
+  @Index()
+  @Column({ type: 'bigint', nullable: false, name: 'comp_id' })
+  comp_id: number;
 
   @Column({ type: 'varchar', length: 255 })
   first_name: string;
@@ -28,17 +37,17 @@ export class Manager {
   email: string;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
-  phone?: string;
+  phone: string | null;
 
-  @Column({ type: 'varchar', length: 50 })
-  comp_story_id: string;
+  @Column({ type: 'boolean', default: true })
+  status: boolean;
 
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamp', name: 'created_at' })
   created_at: Date;
 
-  @UpdateDateColumn({ type: 'timestamp' })
+  @UpdateDateColumn({ type: 'timestamp', name: 'updated_at' })
   updated_at: Date;
 
-  @DeleteDateColumn({ type: 'datetime', nullable: true, name: 'deleted_at' })
+  @DeleteDateColumn({ type: 'timestamp', nullable: true, name: 'deleted_at' })
   deleted_at: Date | null;
 }

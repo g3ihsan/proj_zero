@@ -3,9 +3,7 @@ import { MigrationInterface, QueryRunner } from "typeorm";
 export class UnifyCompanyTables1771234764776 implements MigrationInterface {
 
      public async up(queryRunner: QueryRunner): Promise<void> {
-    // ============================================================================
-    // 1. CREATE UNIFIED MANAGERS TABLE
-    // ============================================================================
+    
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS \`managers\` (
         \`id\` INT NOT NULL AUTO_INCREMENT,
@@ -23,9 +21,6 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
-    // ============================================================================
-    // 2. CREATE UNIFIED SUPERVISORS TABLE
-    // ============================================================================
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS \`supervisors\` (
         \`id\` INT NOT NULL AUTO_INCREMENT,
@@ -42,10 +37,6 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
         INDEX \`idx_supervisor_comp_story_id\` (\`comp_story_id\`)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
-
-    // ============================================================================
-    // 3. ADD COMP_STORY_ID TO EXISTING INVENTORY_CATEGORY TABLE
-    // ============================================================================
     
     const categoryTableExists = await queryRunner.query(`
       SELECT TABLE_NAME 
@@ -55,33 +46,27 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
     `);
 
     if (categoryTableExists.length > 0) {
-      // Table exists, check if comp_story_id column exists
       const categoryColumnInfo = await queryRunner.query(`
         SHOW COLUMNS FROM \`inventory_category\` LIKE 'comp_story_id';
       `);
 
       if (categoryColumnInfo.length === 0) {
-        // Add comp_story_id column
         await queryRunner.query(`
           ALTER TABLE \`inventory_category\` 
           ADD COLUMN \`comp_story_id\` VARCHAR(50) NOT NULL AFTER \`name\`;
         `);
         
-        // Add index for comp_story_id
         await queryRunner.query(`
           ALTER TABLE \`inventory_category\`
           ADD INDEX \`idx_category_comp_story_id\` (\`comp_story_id\`);
         `);
 
-        // Add compound unique constraint (comp_story_id, name)
-        // Category names must be unique per company
         await queryRunner.query(`
           ALTER TABLE \`inventory_category\`
           ADD UNIQUE KEY \`uq_category_comp_name\` (\`comp_story_id\`, \`name\`);
         `);
       }
     } else {
-      // Table doesn't exist, create it
       await queryRunner.query(`
         CREATE TABLE \`inventory_category\` (
           \`id\` INT NOT NULL AUTO_INCREMENT,
@@ -95,33 +80,26 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
     }
-
-    // ============================================================================
-    // 4. ADD COMP_STORY_ID TO EXISTING INVENTORY_ITEM TABLE
-    // ============================================================================
     
     const inventoryColumnInfo = await queryRunner.query(`
       SHOW COLUMNS FROM \`inventory_item\` LIKE 'comp_story_id';
     `);
 
     if (inventoryColumnInfo.length === 0) {
-      // Column doesn't exist, add it
       await queryRunner.query(`
         ALTER TABLE \`inventory_item\` 
         ADD COLUMN \`comp_story_id\` VARCHAR(50) NOT NULL AFTER \`is_mobile_preload\`;
       `);
       
-      // Add index for comp_story_id
       await queryRunner.query(`
         ALTER TABLE \`inventory_item\`
         ADD INDEX \`idx_inventory_comp_story_id\` (\`comp_story_id\`);
       `);
 
-      // Drop old unique constraint on part_number (if exists)
       try {
         await queryRunner.query(`
           ALTER TABLE \`inventory_item\`
-          DROP INDEX \`IDX_inventory_item_part_number\`;
+          DROP INDEX IF EXISTS \`IDX_inventory_item_part_number\`;
         `);
       } catch (error) {
         // Ignore if doesn't exist
@@ -130,23 +108,17 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
       try {
         await queryRunner.query(`
           ALTER TABLE \`inventory_item\`
-          DROP INDEX \`part_number\`;
+          DROP INDEX IF EXISTS \`part_number\`;
         `);
       } catch (error) {
         // Ignore if doesn't exist
       }
 
-      // Add new compound unique constraint (comp_story_id + part_number)
-      // Part numbers must be unique per company, not globally
       await queryRunner.query(`
         ALTER TABLE \`inventory_item\`
         ADD UNIQUE KEY \`uq_inventory_comp_part\` (\`comp_story_id\`, \`part_number\`);
       `);
     }
-
-    // ============================================================================
-    // 5. CREATE UNIFIED INVENTORY_LOGS TABLE (for audit trail)
-    // ============================================================================
     
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS \`inventory_logs\` (
@@ -164,10 +136,6 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
         INDEX \`idx_log_created_at\` (\`created_at\`)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
-
-    // ============================================================================
-    // 6. CREATE UNIFIED INVENTORY_DELETED TABLE (for soft deletes/archives)
-    // ============================================================================
     
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS \`inventory_deleted\` (
@@ -198,13 +166,11 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    // Drop the unified tables
     await queryRunner.query(`DROP TABLE IF EXISTS \`managers\`;`);
     await queryRunner.query(`DROP TABLE IF EXISTS \`supervisors\`;`);
     await queryRunner.query(`DROP TABLE IF EXISTS \`inventory_logs\`;`);
     await queryRunner.query(`DROP TABLE IF EXISTS \`inventory_deleted\`;`);
     
-    // Remove comp_story_id from inventory_category
     const categoryColumnInfo = await queryRunner.query(`
       SHOW COLUMNS FROM \`inventory_category\` LIKE 'comp_story_id';
     `);
@@ -234,7 +200,6 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
       `);
     }
     
-    // Remove comp_story_id from inventory_item
     const inventoryColumnInfo = await queryRunner.query(`
       SHOW COLUMNS FROM \`inventory_item\` LIKE 'comp_story_id';
     `);
@@ -263,14 +228,11 @@ export class UnifyCompanyTables1771234764776 implements MigrationInterface {
         DROP COLUMN \`comp_story_id\`;
       `);
       
-      // Restore old unique constraint
       await queryRunner.query(`
         ALTER TABLE \`inventory_item\`
         ADD UNIQUE KEY \`part_number\` (\`part_number\`);
       `);
     }
-
-    console.log('✓ Migration reverted successfully!');
   }
 
 }

@@ -4,22 +4,31 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  DeleteDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity({ name: 'inventory_category' })
 export class InventoryCategory {
-  @PrimaryGeneratedColumn()
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id: number;
 
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @Column({ type: 'varchar', length: 50 })
-  comp_story_id: string;
+  @Index()
+  @Column({ type: 'bigint', nullable: false, name: 'comp_id' })
+  comp_id: number;
 
-  @CreateDateColumn({ type: 'timestamp' })
+  @Column({ type: 'boolean', default: true })
+  status: boolean;
+
+  @CreateDateColumn({ type: 'timestamp', name: 'created_at' })
   created_at: Date;
 
-  @UpdateDateColumn({ type: 'timestamp' })
+  @UpdateDateColumn({ type: 'timestamp', name: 'updated_at' })
   updated_at: Date;
+
+  @DeleteDateColumn({ type: 'timestamp', nullable: true, name: 'deleted_at' })
+  deleted_at: Date | null;
 }

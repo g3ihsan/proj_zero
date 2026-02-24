@@ -10,36 +10,35 @@ import {
 } from 'typeorm';
 
 @Entity('user_profile')
-@Unique(['Story_id', 'Comp_Story_id']) // Story_id unique per company
+@Unique(['user_id', 'comp_id'])
 @Unique(['email']) 
 export class UserProfile {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  Story_id: string;
+  @Index()
+  @Column({ type: 'bigint', nullable: true, name: 'comp_id' })
+  comp_id: number | null;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  name: string;
-
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  email: string;
-
-  @Column({ type: 'varchar', length: 50, nullable: true })
-  phone?: string | null;
+  @Index()
+  @Column({ type: 'bigint', nullable: false, name: 'user_id' })
+  user_id: number;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  Comp_Story_id?: string | null;
+  name: string | null;
 
-  @Column({ type: 'int', nullable: false })
-  role: number;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email: string | null;
 
-  @CreateDateColumn()
-  createdAt: Date;
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  phone: string | null;
 
-  @UpdateDateColumn()
-  updatedAt: Date;
+  @CreateDateColumn({ type: 'timestamp', name: 'created_at' })
+  created_at: Date;
 
-  @DeleteDateColumn({ type: 'datetime', nullable: true, name: 'deleted_at' })
-  deletedAt: Date | null;
+  @UpdateDateColumn({ type: 'timestamp', name: 'updated_at' })
+  updated_at: Date;
+
+  @DeleteDateColumn({ type: 'timestamp', nullable: true, name: 'deleted_at' })
+  deleted_at: Date | null;
 }

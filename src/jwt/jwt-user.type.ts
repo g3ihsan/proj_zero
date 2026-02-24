@@ -4,5 +4,5 @@ export interface JwtUser {
   role: number;
   role_name: string;
   story_id: string;
-  Comp_Story_id: string | null;
+  comp_id: number | null;
 }

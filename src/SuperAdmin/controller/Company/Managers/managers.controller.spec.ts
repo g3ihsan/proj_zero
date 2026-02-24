@@ -1,56 +1,29 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ManagersController } from './managers.controller';
 import { ManagersService } from '../../../service/Company/Managers/managers.service';
-import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { ExecutionContext } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 describe('ManagersController', () => {
   let controller: ManagersController;
-  let service: ManagersService;
-
-  const mockJwtUser = {
-    userId: 1,
-    email: 'admin@company.com',
-    role: 2,
-    story_id: 'COMP-001',
-    Comp_Story_id: null,
-  };
-
-  const mockRequest = {
-    user: mockJwtUser,
-  } as any;
 
   const mockManagersService = {
     create: jest.fn(),
     findAll: jest.fn(),
     findOne: jest.fn(),
-    updateByStoryId: jest.fn(),
-    removeByStoryId: jest.fn(),
+    updateById: jest.fn(),
+    removeById: jest.fn(),
     companyActivateDeactivate: jest.fn(),
   };
 
-  /** Mock Guard that always allows */
-  const mockJwtAuthGuard = {
-    canActivate: jest.fn((context: ExecutionContext) => true),
-  };
+  const req = { user: { story_id: 'COMP-001', comp_id: 1, role: 2 } };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ManagersController],
-      providers: [
-        {
-          provide: ManagersService,
-          useValue: mockManagersService,
-        },
-      ],
-    })
-      .overrideGuard(JwtAuthGuard)
-      .useValue(mockJwtAuthGuard)
-      .compile();
+      providers: [{ provide: ManagersService, useValue: mockManagersService }],
+    }).compile();
 
     controller = module.get<ManagersController>(ManagersController);
-    service = module.get<ManagersService>(ManagersService);
-
     jest.clearAllMocks();
   });
 
@@ -58,90 +31,93 @@ describe('ManagersController', () => {
     expect(controller).toBeDefined();
   });
 
-  // ---------------- CREATE ----------------
+  // POST
   describe('create', () => {
-    it('should create a manager', async () => {
-      const dto = { firstName: 'John', lastName: 'Doe' } as any;
-      const result = { message: 'Manager created' };
+    const dto = { firstName: 'John', lastName: 'Doe', email: 'john@co.com', phone: '999' } as any;
 
-      mockManagersService.create.mockResolvedValue(result);
+    it('should call service.create with dto and user', async () => {
+      const response = { message: 'Manager created successfully', managerCode: 'MANA-001' };
+      mockManagersService.create.mockResolvedValueOnce(response);
 
-      expect(await controller.create(dto, mockRequest)).toEqual(result);
-      expect(service.create).toHaveBeenCalledWith(dto, mockJwtUser);
+      const result = await controller.create(dto, req as any);
+      expect(mockManagersService.create).toHaveBeenCalledWith(dto, req.user);
+      expect(result).toEqual(response);
+    });
+
+    it('should propagate ForbiddenException for non-admin users', async () => {
+      mockManagersService.create.mockRejectedValueOnce(new ForbiddenException());
+      await expect(controller.create(dto, req as any)).rejects.toThrow(ForbiddenException);
     });
   });
 
-  // ---------------- FIND ALL ----------------
+  // GET
   describe('findAll', () => {
-    it('should return all managers', async () => {
-      const result = [{ Story_id: 'MANA-001' }];
+    it('should call service.findAll with user and return all managers', async () => {
+      const managers = [{ id: 1, story_id: 'MANA-001' }];
+      mockManagersService.findAll.mockResolvedValueOnce(managers);
 
-      mockManagersService.findAll.mockResolvedValue(result);
-
-      expect(await controller.findAll(mockRequest)).toEqual(result);
-      expect(service.findAll).toHaveBeenCalledWith(mockJwtUser);
+      const result = await controller.findAll(req as any);
+      expect(mockManagersService.findAll).toHaveBeenCalledWith(req.user);
+      expect(result).toEqual(managers);
     });
   });
 
-  // ---------------- FIND ONE ----------------
+  // GET
   describe('findOne', () => {
-    it('should return a single manager', async () => {
-      const result = { Story_id: 'MANA-001' };
+    it('should call service.findOne with numeric id and user', async () => {
+      const manager = { id: 1, story_id: 'MANA-001', comp_id: 1 };
+      mockManagersService.findOne.mockResolvedValueOnce(manager);
 
-      mockManagersService.findOne.mockResolvedValue(result);
+      const result = await controller.findOne(1, req as any);
+      expect(mockManagersService.findOne).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(manager);
+    });
 
-      expect(await controller.findOne('MANA-001', mockRequest)).toEqual(result);
-      expect(service.findOne).toHaveBeenCalledWith('MANA-001', mockJwtUser);
+    it('should propagate NotFoundException when manager not found', async () => {
+      mockManagersService.findOne.mockRejectedValueOnce(new NotFoundException());
+      await expect(controller.findOne(999, req as any)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ---------------- UPDATE ----------------
+  // PATCH
   describe('update', () => {
-    it('should update a manager', async () => {
+    it('should call service.updateById with numeric id, dto, and user', async () => {
+      const response = { message: 'Manager updated successfully', updated: {} };
+      mockManagersService.updateById.mockResolvedValueOnce(response);
       const dto = { firstName: 'Updated' } as any;
-      const result = { message: 'Updated successfully' };
 
-      mockManagersService.updateByStoryId.mockResolvedValue(result);
-
-      expect(await controller.update('MANA-001', dto, mockRequest)).toEqual(result);
-      expect(service.updateByStoryId).toHaveBeenCalledWith(
-        'MANA-001',
-        dto,
-        mockJwtUser,
-      );
+      const result = await controller.update(1, dto, req as any);
+      expect(mockManagersService.updateById).toHaveBeenCalledWith(1, dto, req.user);
+      expect(result).toEqual(response);
     });
   });
 
-  // ---------------- DELETE ----------------
+  // DELETE
   describe('remove', () => {
-    it('should delete a manager', async () => {
-      const result = { message: 'Deleted successfully' };
+    it('should call service.removeById with numeric id and user', async () => {
+      const response = { message: 'Manager deleted successfully' };
+      mockManagersService.removeById.mockResolvedValueOnce(response);
 
-      mockManagersService.removeByStoryId.mockResolvedValue(result);
+      const result = await controller.remove(1, req as any);
+      expect(mockManagersService.removeById).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(response);
+    });
 
-      expect(await controller.remove('MANA-001', mockRequest)).toEqual(result);
-      expect(service.removeByStoryId).toHaveBeenCalledWith(
-        'MANA-001',
-        mockJwtUser,
-      );
+    it('should propagate NotFoundException when manager not found', async () => {
+      mockManagersService.removeById.mockRejectedValueOnce(new NotFoundException());
+      await expect(controller.remove(999, req as any)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ---------------- ACTIVATE / DEACTIVATE ----------------
-  describe('companyActivateDeactivate', () => {
-    it('should toggle manager active status', async () => {
-      const result = { message: 'Status updated' };
+  // POST
+  describe('activateDeactivate', () => {
+    it('should call service.companyActivateDeactivate with numeric id and user', async () => {
+      const response = { message: 'Manager deactivated successfully', status: false };
+      mockManagersService.companyActivateDeactivate.mockResolvedValueOnce(response);
 
-      mockManagersService.companyActivateDeactivate.mockResolvedValue(result);
-
-      expect(
-        await controller.companyACtivateDeactivate('MANA-001', mockRequest),
-      ).toEqual(result);
-
-      expect(service.companyActivateDeactivate).toHaveBeenCalledWith(
-        'MANA-001',
-        mockJwtUser,
-      );
+      const result = await controller.activateDeactivate(1, req as any);
+      expect(mockManagersService.companyActivateDeactivate).toHaveBeenCalledWith(1, req.user);
+      expect(result.status).toBe(false);
     });
   });
 });

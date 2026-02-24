@@ -1,14 +1,10 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
-export class RemoveInventoryIdSystemCorrected1770974281603 implements MigrationInterface {
+export class RemoveInventoryIdSystem1770977618641 implements MigrationInterface {
 
-  name = 'RemoveInventoryIdSystemCorrected1770974281603';
+  name = 'RemoveInventoryIdSystem1770977618641';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-
-    // ─────────────────────────────────────────────
-    // PART 1: Global inventory_item table
-    // ─────────────────────────────────────────────
 
     const [globalTableExists] = await queryRunner.query(`
       SELECT COUNT(*) as count 
@@ -60,10 +56,6 @@ export class RemoveInventoryIdSystemCorrected1770974281603 implements MigrationI
       await queryRunner.query(`DROP TABLE IF EXISTS \`inventory_id_seq\``);
     }
 
-    // ─────────────────────────────────────────────
-    // PART 2: {company}_inventory tables
-    // ─────────────────────────────────────────────
-
     const companyTables = await queryRunner.query(`
       SELECT table_name 
       FROM information_schema.tables 
@@ -108,10 +100,6 @@ export class RemoveInventoryIdSystemCorrected1770974281603 implements MigrationI
       }
     }
 
-    // ─────────────────────────────────────────────
-    // Drop {company}_inventory_id_seq tables
-    // ─────────────────────────────────────────────
-
     const seqTables = await queryRunner.query(`
       SELECT table_name 
       FROM information_schema.tables 
@@ -122,10 +110,6 @@ export class RemoveInventoryIdSystemCorrected1770974281603 implements MigrationI
     for (const { table_name } of seqTables) {
       await queryRunner.query(`DROP TABLE IF EXISTS \`${table_name}\``);
     }
-
-    // ─────────────────────────────────────────────
-    // PART 3: {company}_inventory_logs tables
-    // ─────────────────────────────────────────────
 
     const logTables = await queryRunner.query(`
       SELECT table_name 
@@ -150,10 +134,6 @@ export class RemoveInventoryIdSystemCorrected1770974281603 implements MigrationI
         `);
       }
     }
-
-    // ─────────────────────────────────────────────
-    // PART 4: Drop unused global table
-    // ─────────────────────────────────────────────
 
     const [itemLogsExists] = await queryRunner.query(`
       SELECT COUNT(*) as count 

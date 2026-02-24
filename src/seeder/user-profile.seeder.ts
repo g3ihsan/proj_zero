@@ -13,34 +13,7 @@ export class UserProfileSeeder implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    this.logger.log('Checking UserProfile table...');
-
-    try {
-      const existingCount = await this.userProfileRepository.count();
-      if (existingCount > 0) {
-        this.logger.log(
-          `UserProfile table already has ${existingCount} records. Skipping initial seeding.`,
-        );
-        return;
-      }
-
-      this.logger.log('Seeding Super Admin...');
-      
-      const superAdmin = this.userProfileRepository.create({
-        Story_id: 'AUTH-002',
-        name: 'Super Admin',
-        email: 'admin@system.com',
-        phone: null,
-        Comp_Story_id: null,
-        role: 1,
-      });
-
-      await this.userProfileRepository.save(superAdmin);
-
-      this.logger.log('Super Admin seeded successfully');
-      this.logger.log('Other users will be added automatically through CRUD operations.');
-    } catch (error) {
-      this.logger.error('Error during UserProfile seeding:', error);
-    }
+    const count = await this.userProfileRepository.count();
+    this.logger.log(`UserProfile table has ${count} record(s). Seeding handled by DefaultUserSeeder.`);
   }
 }

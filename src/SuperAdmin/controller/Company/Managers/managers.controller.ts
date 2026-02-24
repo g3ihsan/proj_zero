@@ -8,12 +8,12 @@ import {
   Delete,
   UseGuards,
   Req,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { ManagersService } from '../../../service/Company/Managers/managers.service';
 import { CreateManagerDto } from '../../../dto/login-user/CreateManagerDto.dto';
 import { UpdateManagerDto } from '../../../dto/login-user/UpdateManagerDto.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-
 import type { RequestWithUser } from 'src/jwt/request-with-user.type';
 
 @Controller('managers')
@@ -33,33 +33,30 @@ export class ManagersController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('get/:storyId')
-  findOne(@Param('storyId') storyId: string, @Req() req: RequestWithUser) {
-    return this.managersService.findOne(storyId, req.user);
+  @Get('get/:id')
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.managersService.findOne(id, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Patch('update/:storyId')
+  @Patch('update/:id')
   update(
-    @Param('storyId') storyId: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateManagerDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.managersService.updateByStoryId(storyId, dto, req.user);
+    return this.managersService.updateById(id, dto, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Delete('delete/:storyId')
-  remove(@Param('storyId') storyId: string, @Req() req: RequestWithUser) {
-    return this.managersService.removeByStoryId(storyId, req.user);
+  @Delete('delete/:id')
+  remove(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.managersService.removeById(id, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('status/:storyId')
-  companyACtivateDeactivate(
-    @Param('storyId') story_id: string,
-    @Req() req: RequestWithUser,
-  ) {
-    return this.managersService.companyActivateDeactivate(story_id, req.user);
+  @Post('status/:id')
+  activateDeactivate(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.managersService.companyActivateDeactivate(id, req.user);
   }
 }

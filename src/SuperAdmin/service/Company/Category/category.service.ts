@@ -27,85 +27,65 @@ export class CategoryService {
   // PRIVATE HELPERS
   // ──────────────────────────────────────────────────────────────────────────
 
-  private getCompanyId(jwtUser: JwtUser): string {
-    const companyId =
-      jwtUser.role === 2 ? jwtUser.story_id : jwtUser.Comp_Story_id;
-
+  private getCompanyId(jwtUser: JwtUser): number {
+    const companyId = jwtUser.comp_id;
     if (!companyId) {
       throw new ForbiddenException('Cannot resolve company for this user');
     }
-
     return companyId;
   }
 
   private checkAccess(jwtUser: JwtUser): void {
     if (![2, 3].includes(jwtUser.role)) {
-      throw new ForbiddenException(
-        'Only Company Admins and Managers can manage categories',
-      );
+      throw new ForbiddenException('Only Company Admins and Managers can manage categories');
     }
   }
 
-  // ──────────────────────────────────────────────────────────────────────────
   // CREATE
-  // ──────────────────────────────────────────────────────────────────────────
-
   async create(dto: CreateCategoryDto, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
-    // Check uniqueness — case-insensitive
     const existing = await this.categoryRepo
       .createQueryBuilder('category')
-      .where('category.comp_story_id = :companyId', { companyId })
+      .where('category.comp_id = :companyId', { companyId })
       .andWhere('LOWER(category.name) = LOWER(:name)', { name: dto.name })
       .getOne();
 
     if (existing) {
-      throw new ConflictException(
-        `Category "${dto.name}" already exists`,
-      );
+      throw new ConflictException(`Category "${dto.name}" already exists`);
     }
 
     const category = this.categoryRepo.create({
       name: dto.name,
-      comp_story_id: companyId,
+      comp_id: companyId,
+      status: true,
     });
 
     const created = await this.categoryRepo.save(category);
-
     return ApiResponse.created(created, 'Category created successfully');
   }
 
-  // ──────────────────────────────────────────────────────────────────────────
   // READ ALL
-  // ──────────────────────────────────────────────────────────────────────────
-
   async findAll(jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
     const categories = await this.categoryRepo.find({
-      where: { comp_story_id: companyId },
+      where: { comp_id: companyId },
       order: { name: 'ASC' },
     });
 
     return ApiResponse.success(categories, 'Categories fetched successfully');
   }
 
-  // ──────────────────────────────────────────────────────────────────────────
   // READ ONE
-  // ──────────────────────────────────────────────────────────────────────────
-
   async findOne(id: number, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
     const category = await this.categoryRepo.findOne({
-      where: {
-        id,
-        comp_story_id: companyId, // Security: ensure company ownership
-      },
+      where: { id, comp_id: companyId },
     });
 
     if (!category) {
@@ -115,56 +95,40 @@ export class CategoryService {
     return ApiResponse.success(category, 'Category fetched successfully');
   }
 
-  // ──────────────────────────────────────────────────────────────────────────
   // UPDATE
-  // ──────────────────────────────────────────────────────────────────────────
-
   async update(id: number, dto: UpdateCategoryDto, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
-    // Guard: category must exist and belong to this company
     const categoryResponse = await this.findOne(id, jwtUser);
     const category = categoryResponse.data as InventoryCategory;
 
-    // Check uniqueness — exclude self
     const duplicate = await this.categoryRepo
       .createQueryBuilder('category')
-      .where('category.comp_story_id = :companyId', { companyId })
+      .where('category.comp_id = :companyId', { companyId })
       .andWhere('LOWER(category.name) = LOWER(:name)', { name: dto.name })
       .andWhere('category.id != :id', { id })
       .getOne();
 
     if (duplicate) {
-      throw new ConflictException(
-        `Category "${dto.name}" already exists`,
-      );
+      throw new ConflictException(`Category "${dto.name}" already exists`);
     }
 
     category.name = dto.name;
     const updated = await this.categoryRepo.save(category);
-
     return ApiResponse.success(updated, 'Category updated successfully');
   }
 
-  // ──────────────────────────────────────────────────────────────────────────
   // DELETE
-  // ──────────────────────────────────────────────────────────────────────────
-
   async remove(id: number, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
-    // Guard: category must exist and belong to this company
     const categoryResponse = await this.findOne(id, jwtUser);
     const category = categoryResponse.data as InventoryCategory;
 
-    // Check if category is used by any inventory item
     const inUse = await this.inventoryRepo.findOne({
-      where: {
-        comp_story_id: companyId,
-        category: category.name,
-      },
+      where: { comp_id: companyId, category: category.name },
     });
 
     if (inUse) {
@@ -174,9 +138,6 @@ export class CategoryService {
     }
 
     await this.categoryRepo.remove(category);
-
-    return ApiResponse.ok(
-      `Category "${category.name}" deleted successfully`,
-    );
+    return ApiResponse.ok(`Category "${category.name}" deleted successfully`);
   }
 }

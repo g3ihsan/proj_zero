@@ -1,45 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { InventoryController } from './inventory.controller';
-import { InventoryService } from '../../../service/Company/Inventory/inventory.service';
-import { InventoryImportService } from '../../../service/Company/Inventory/inventory-import.service';
-import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { RolesGuard } from 'src/common/filters/roles.guard';
-import { BadRequestException, ExecutionContext } from '@nestjs/common';
-
-jest.mock('fs', () => ({
-  ...jest.requireActual('fs'),
-  readFileSync: jest.fn(),
-  unlinkSync: jest.fn(),
-}));
-
+import { InventoryService } from 'src/SuperAdmin/service/Company/Inventory/inventory.service';
+import { InventoryImportService } from 'src/SuperAdmin/service/Company/Inventory/inventory-import.service';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import * as fs from 'fs';
 
-const mockJwtUser = {
-  userId: 2,
-  email: 'admin@company.com',
-  role: 2,
-  role_name: 'Company Admin',
-  story_id: 'COMP-001',
-  Comp_Story_id: null,
-};
-
-const mockRequest = { user: mockJwtUser } as any;
-
-const mockMulterFile = {
-  originalname: 'inventory.csv',
-  path: '/tmp/inventory.csv',
-  mimetype: 'text/csv',
-} as Express.Multer.File;
-
-const mockValidRows = [
-  { rowNumber: 2, part_number: 'PN-001', category: 'Electrical', description: 'Wire 2mm', unit: 'Each', price: 12.5 },
-  { rowNumber: 3, part_number: 'PN-002', category: 'Plumbing',   description: 'Pipe 1in',  unit: 'Meter', price: 8.0  },
-];
+jest.mock('fs');
 
 describe('InventoryController', () => {
   let controller: InventoryController;
-  let inventoryService: InventoryService;
-  let importService: InventoryImportService;
 
   const mockInventoryService = {
     create: jest.fn(),
@@ -52,30 +21,23 @@ describe('InventoryController', () => {
     getAuditLogs: jest.fn(),
   };
 
-  const mockImportService = {
+  const mockInventoryImportService = {
     validateCsv: jest.fn(),
     importValidatedRows: jest.fn(),
   };
 
-  const mockGuard = {
-    canActivate: jest.fn((_: ExecutionContext) => true),
-  };
+  const req = { user: { id: 1, email: 'admin@co.com', role: 2, story_id: 'COMP-001', comp_id: 5 } };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [InventoryController],
       providers: [
         { provide: InventoryService, useValue: mockInventoryService },
-        { provide: InventoryImportService, useValue: mockImportService },
+        { provide: InventoryImportService, useValue: mockInventoryImportService },
       ],
-    })
-      .overrideGuard(JwtAuthGuard).useValue(mockGuard)
-      .overrideGuard(RolesGuard).useValue(mockGuard)
-      .compile();
+    }).compile();
 
     controller = module.get<InventoryController>(InventoryController);
-    inventoryService = module.get<InventoryService>(InventoryService);
-    importService = module.get<InventoryImportService>(InventoryImportService);
     jest.clearAllMocks();
   });
 
@@ -83,215 +45,173 @@ describe('InventoryController', () => {
     expect(controller).toBeDefined();
   });
 
-  // ─── CREATE ─────────────────────────────────────────────────────────────────
+  // POST
   describe('create', () => {
-    it('should call service.create with dto and user, then return result', async () => {
-      const dto = { category: 'Electrical', description: 'Wire', unit: 'pcs', price: 5 } as any;
-      const result = { data: { part_number: 'PN-001' }, message: 'Created successfully' };
-      mockInventoryService.create.mockResolvedValueOnce(result);
+    const dto = { category: 'Electrical', description: 'Wire', unit: 'pcs', price: 5.99, is_mobile_preload: false } as any;
 
-      expect(await controller.create(dto, mockRequest)).toEqual(result);
-      expect(inventoryService.create).toHaveBeenCalledWith(dto, mockJwtUser);
+    it('should call service.create with dto and user', async () => {
+      const response = { success: true, data: { part_number: 'PN-001' }, message: 'Inventory item "PN-001" created successfully' };
+      mockInventoryService.create.mockResolvedValueOnce(response);
+
+      const result = await controller.create(dto, req as any);
+      expect(mockInventoryService.create).toHaveBeenCalledWith(dto, req.user);
+      expect(result).toEqual(response);
+    });
+
+    it('should propagate ForbiddenException for unauthorized roles', async () => {
+      mockInventoryService.create.mockRejectedValueOnce(new ForbiddenException());
+      await expect(controller.create(dto, req as any)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should propagate BadRequestException for invalid category', async () => {
+      mockInventoryService.create.mockRejectedValueOnce(new BadRequestException('Category does not exist'));
+      await expect(controller.create(dto, req as any)).rejects.toThrow(BadRequestException);
     });
   });
 
-  // ─── FIND ALL ────────────────────────────────────────────────────────────────
+  // GET 
   describe('findAll', () => {
     it('should call service.findAll with query and user', async () => {
+      const response = { success: true, data: [] };
+      mockInventoryService.findAll.mockResolvedValueOnce(response);
       const query = { page: 1, limit: 10 } as any;
-      const result = { data: [], total: 0 };
-      mockInventoryService.findAll.mockResolvedValueOnce(result);
 
-      expect(await controller.findAll(query, mockRequest)).toEqual(result);
-      expect(inventoryService.findAll).toHaveBeenCalledWith(query, mockJwtUser);
+      const result = await controller.findAll(query, req as any);
+      expect(mockInventoryService.findAll).toHaveBeenCalledWith(query, req.user);
+      expect(result).toEqual(response);
     });
   });
 
-  // ─── FIND ONE ────────────────────────────────────────────────────────────────
-  describe('findOne', () => {
-    it('should call service.findOne with partNumber and user', async () => {
-      const result = { data: { part_number: 'PN-001' }, message: 'Fetched' };
-      mockInventoryService.findOne.mockResolvedValueOnce(result);
-
-      expect(await controller.findOne('PN-001', mockRequest)).toEqual(result);
-      expect(inventoryService.findOne).toHaveBeenCalledWith('PN-001', mockJwtUser);
-    });
-  });
-
-  // ─── UPDATE ──────────────────────────────────────────────────────────────────
-  describe('update', () => {
-    it('should call service.update with partNumber, dto, and user', async () => {
-      const dto = { description: 'Updated wire' } as any;
-      const result = { data: { part_number: 'PN-001', description: 'Updated wire' } };
-      mockInventoryService.update.mockResolvedValueOnce(result);
-
-      expect(await controller.update('PN-001', dto, mockRequest)).toEqual(result);
-      expect(inventoryService.update).toHaveBeenCalledWith('PN-001', dto, mockJwtUser);
-    });
-  });
-
-  // ─── DELETE ──────────────────────────────────────────────────────────────────
-  describe('remove', () => {
-    it('should call service.remove with partNumber and user', async () => {
-      const result = { message: 'Inventory item "PN-001" deleted and archived successfully' };
-      mockInventoryService.remove.mockResolvedValueOnce(result);
-
-      expect(await controller.remove('PN-001', mockRequest)).toEqual(result);
-      expect(inventoryService.remove).toHaveBeenCalledWith('PN-001', mockJwtUser);
-    });
-  });
-
-  // ─── TOGGLE MOBILE PRELOAD ───────────────────────────────────────────────────
-  describe('toggleMobilePreload', () => {
-    it('should call service.toggleMobilePreload with partNumber and user', async () => {
-      const result = { data: { part_number: 'PN-001', is_mobile_preload: true }, message: 'Preload enabled' };
-      mockInventoryService.toggleMobilePreload.mockResolvedValueOnce(result);
-
-      expect(await controller.toggleMobilePreload('PN-001', mockRequest)).toEqual(result);
-      expect(inventoryService.toggleMobilePreload).toHaveBeenCalledWith('PN-001', mockJwtUser);
-    });
-  });
-
-  // ─── GET MOBILE PRELOADED ITEMS ──────────────────────────────────────────────
+  // GET 
   describe('getMobilePreloadedItems', () => {
-    it('should call service.getMobilePreloadedItems and return results', async () => {
-      const result = { data: [{ part_number: 'PN-001', is_mobile_preload: true }] };
-      mockInventoryService.getMobilePreloadedItems.mockResolvedValueOnce(result);
+    it('should call service.getMobilePreloadedItems with user', async () => {
+      const response = { success: true, data: [{ part_number: 'PN-001' }] };
+      mockInventoryService.getMobilePreloadedItems.mockResolvedValueOnce(response);
 
-      expect(await controller.getMobilePreloadedItems(mockRequest)).toEqual(result);
-      expect(inventoryService.getMobilePreloadedItems).toHaveBeenCalledWith(mockJwtUser);
+      const result = await controller.getMobilePreloadedItems(req as any);
+      expect(mockInventoryService.getMobilePreloadedItems).toHaveBeenCalledWith(req.user);
+      expect(result).toEqual(response);
     });
   });
 
-  // ─── AUDIT LOGS ──────────────────────────────────────────────────────────────
- describe('getAuditLogs', () => {
-  it('should call service.getAuditLogs with empty query when no params given', async () => {
-    mockInventoryService.getAuditLogs.mockResolvedValueOnce({ data: [], total: 0 });
+  // GET 
+  describe('getAuditLogs', () => {
+    it('should call service.getAuditLogs with user and query', async () => {
+      const response = { success: true, data: [] };
+      mockInventoryService.getAuditLogs.mockResolvedValueOnce(response);
+      const query = { page: 1, limit: 20 } as any;
 
-    await controller.getAuditLogs({} as any, mockRequest);
-    expect(inventoryService.getAuditLogs).toHaveBeenCalledWith(mockJwtUser, {});
+      const result = await controller.getAuditLogs(query, req as any);
+      expect(mockInventoryService.getAuditLogs).toHaveBeenCalledWith(req.user, query);
+      expect(result).toEqual(response);
+    });
   });
 
-  it('should forward the full query object to the service', async () => {
-    mockInventoryService.getAuditLogs.mockResolvedValueOnce({ data: [], total: 0 });
+  // GET
+  describe('findOne', () => {
+    it('should call service.findOne with numeric id and user', async () => {
+      const response = { success: true, data: { id: 1, part_number: 'PN-001' } };
+      mockInventoryService.findOne.mockResolvedValueOnce(response);
 
-    const query = { page: 2, limit: 50, partNumber: 'PN-001', search: 'PN' };
-    await controller.getAuditLogs(query as any, mockRequest);
-    expect(inventoryService.getAuditLogs).toHaveBeenCalledWith(mockJwtUser, query);
+      const result = await controller.findOne(1, req as any);
+      expect(mockInventoryService.findOne).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(response);
+    });
+
+    it('should propagate NotFoundException for non-existent item', async () => {
+      mockInventoryService.findOne.mockRejectedValueOnce(new NotFoundException());
+      await expect(controller.findOne(999, req as any)).rejects.toThrow(NotFoundException);
+    });
   });
-});
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // POST /inventory/import/validate
-  // ═══════════════════════════════════════════════════════════════════════════
+  // PATCH 
+  describe('update', () => {
+    it('should call service.update with id, dto, and user', async () => {
+      const response = { success: true, data: { id: 1, category: 'Plumbing' } };
+      mockInventoryService.update.mockResolvedValueOnce(response);
+      const dto = { category: 'Plumbing' } as any;
+
+      const result = await controller.update(1, dto, req as any);
+      expect(mockInventoryService.update).toHaveBeenCalledWith(1, dto, req.user);
+      expect(result).toEqual(response);
+    });
+  });
+
+  // DELETE 
+  describe('remove', () => {
+    it('should call service.remove with id and user', async () => {
+      const response = { success: true, message: 'Inventory item "PN-001" deleted successfully' };
+      mockInventoryService.remove.mockResolvedValueOnce(response);
+
+      const result = await controller.remove(1, req as any);
+      expect(mockInventoryService.remove).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(response);
+    });
+  });
+
+  // POST
+  describe('toggleMobilePreload', () => {
+    it('should call service.toggleMobilePreload with id and user', async () => {
+      const response = { success: true, data: { is_mobile_preload: true }, message: 'Preload to Mobile enabled for "PN-001"' };
+      mockInventoryService.toggleMobilePreload.mockResolvedValueOnce(response);
+
+      const result = await controller.toggleMobilePreload(1, req as any);
+      expect(mockInventoryService.toggleMobilePreload).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(response);
+    });
+  });
+
+  // POST 
   describe('validateCsv', () => {
-    it('should throw BadRequestException when no file is uploaded', async () => {
-      await expect(
-        controller.validateCsv(undefined as any, mockRequest),
-      ).rejects.toThrow(BadRequestException);
+    it('should throw BadRequestException when no file is provided', async () => {
+      await expect(controller.validateCsv(undefined as any, req as any)).rejects.toThrow(BadRequestException);
     });
 
-    it('should read the temp file, call importService.validateCsv, and return the result', async () => {
-      (fs.readFileSync as jest.Mock).mockReturnValueOnce(Buffer.from('csv content'));
+    it('should read file, call validateCsv service, and delete temp file', async () => {
+      const mockFile = { path: '/temp/test.csv', originalname: 'test.csv' } as any;
+      const csvBuffer = Buffer.from('Part Number,Category\nPN-001,Electrical');
+      (fs.readFileSync as jest.Mock).mockReturnValueOnce(csvBuffer);
+      (fs.unlinkSync as jest.Mock).mockReturnValueOnce(undefined);
 
-      const validateResult = {
-        totalRows: 2,
-        validRows: 1,
-        invalidRows: 1,
-        errors: [{ row: 3, field: 'category', message: 'Category does not exist.', value: 'Unknown' }],
-        rowsToImport: [mockValidRows[0]],
-        message: '1 out of 2 records are valid. 1 rows have errors.',
-      };
-      mockImportService.validateCsv.mockResolvedValueOnce(validateResult);
+      const response = { totalRows: 1, validRows: 1, invalidRows: 0, errors: [], rowsToImport: [], message: 'All 1 rows are valid' };
+      mockInventoryImportService.validateCsv.mockResolvedValueOnce(response);
 
-      const result = await controller.validateCsv(mockMulterFile, mockRequest);
-
-      expect(fs.readFileSync).toHaveBeenCalledWith(mockMulterFile.path);
-      expect(importService.validateCsv).toHaveBeenCalledWith(
-        expect.any(Buffer),
-        mockJwtUser,
-      );
-      expect(result).toEqual(validateResult);
+      const result = await controller.validateCsv(mockFile, req as any);
+      expect(fs.readFileSync).toHaveBeenCalledWith('/temp/test.csv');
+      expect(mockInventoryImportService.validateCsv).toHaveBeenCalledWith(csvBuffer, req.user);
+      expect(fs.unlinkSync).toHaveBeenCalledWith('/temp/test.csv');
+      expect(result).toEqual(response);
     });
 
-    it('should delete the temp file after a successful validation', async () => {
-      (fs.readFileSync as jest.Mock).mockReturnValueOnce(Buffer.from('csv content'));
-      mockImportService.validateCsv.mockResolvedValueOnce({ rowsToImport: [], errors: [] });
+    it('should always delete temp file even if validation throws', async () => {
+      const mockFile = { path: '/temp/test.csv' } as any;
+      (fs.readFileSync as jest.Mock).mockReturnValueOnce(Buffer.from(''));
+      (fs.unlinkSync as jest.Mock).mockReturnValueOnce(undefined);
+      mockInventoryImportService.validateCsv.mockRejectedValueOnce(new ForbiddenException());
 
-      await controller.validateCsv(mockMulterFile, mockRequest);
-
-      expect(fs.unlinkSync).toHaveBeenCalledWith(mockMulterFile.path);
-    });
-
-    it('should delete the temp file even when the service throws', async () => {
-      (fs.readFileSync as jest.Mock).mockReturnValueOnce(Buffer.from('csv content'));
-      mockImportService.validateCsv.mockRejectedValueOnce(new Error('service error'));
-
-      await expect(controller.validateCsv(mockMulterFile, mockRequest)).rejects.toThrow('service error');
-
-      expect(fs.unlinkSync).toHaveBeenCalledWith(mockMulterFile.path);
+      await controller.validateCsv(mockFile, req as any).catch(() => {});
+      expect(fs.unlinkSync).toHaveBeenCalledWith('/temp/test.csv');
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // POST /inventory/import
-  // ═══════════════════════════════════════════════════════════════════════════
+  // POST 
   describe('importCsv', () => {
-    it('should throw BadRequestException when rows array is missing', async () => {
-      await expect(
-        controller.importCsv(undefined as any, mockRequest),
-      ).rejects.toThrow(BadRequestException);
+    it('should throw BadRequestException when rows array is empty', async () => {
+      await expect(controller.importCsv([], req as any)).rejects.toThrow(BadRequestException);
     });
 
-    it('should throw BadRequestException when rows is an empty array', async () => {
-      await expect(
-        controller.importCsv([], mockRequest),
-      ).rejects.toThrow(BadRequestException);
+    it('should throw BadRequestException when rows is not provided', async () => {
+      await expect(controller.importCsv(undefined as any, req as any)).rejects.toThrow(BadRequestException);
     });
 
-    it('should call importService.importValidatedRows with the rows body and user', async () => {
-      const importResult = {
-        totalRows: 2,
-        validRows: 2,
-        invalidRows: 0,
-        imported: 2,
-        skipped: 0,
-        errors: [],
-        message: 'Successfully imported all 2 items.',
-      };
-      mockImportService.importValidatedRows.mockResolvedValueOnce(importResult);
+    it('should call importValidatedRows with rows and user', async () => {
+      const rows = [{ rowNumber: 2, part_number: 'PN-001', category: 'Electrical', description: 'Wire', unit: 'pcs', price: 5 }] as any;
+      const response = { imported: 1, skipped: 0, errors: [], message: 'Successfully imported all 1 items.' };
+      mockInventoryImportService.importValidatedRows.mockResolvedValueOnce(response);
 
-      const result = await controller.importCsv(mockValidRows as any, mockRequest);
-
-      expect(importService.importValidatedRows).toHaveBeenCalledWith(mockValidRows, mockJwtUser);
-      expect(result).toEqual(importResult);
-    });
-
-    it('should return a partial result when some rows fail at DB level', async () => {
-      const importResult = {
-        totalRows: 2,
-        validRows: 2,
-        invalidRows: 0,
-        imported: 1,
-        skipped: 1,
-        errors: [{ row: 3, field: 'database', message: 'Import failed: unique constraint', value: 'PN-002' }],
-        message: '1 items imported. 1 failed due to database errors.',
-      };
-      mockImportService.importValidatedRows.mockResolvedValueOnce(importResult);
-
-      const result = await controller.importCsv(mockValidRows as any, mockRequest);
-
-      expect(result.imported).toBe(1);
-      expect(result.skipped).toBe(1);
-      expect(result.errors).toHaveLength(1);
-    });
-
-    it('should not call validateCsv when importing rows', async () => {
-      mockImportService.importValidatedRows.mockResolvedValueOnce({ imported: 1, errors: [] });
-
-      await controller.importCsv(mockValidRows as any, mockRequest);
-
-      expect(importService.validateCsv).not.toHaveBeenCalled();
+      const result = await controller.importCsv(rows, req as any);
+      expect(mockInventoryImportService.importValidatedRows).toHaveBeenCalledWith(rows, req.user);
+      expect(result).toEqual(response);
     });
   });
 });

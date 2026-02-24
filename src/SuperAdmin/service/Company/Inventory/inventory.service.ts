@@ -18,36 +18,17 @@ import { InventoryLog } from '../../../entity/inventory-log.entity';
 import { InventoryDeleted } from '../../../entity/inventory-deleted.entity';
 import { GetAuditLogsQueryDto } from 'src/SuperAdmin/dto/login-user/Inventory/get-audit-logs-query.dto';
 
-interface InventoryRow {
-  part_number: string;
-  category: string;
-  description: string;
-  unit: string;
-  price: string;
-  is_mobile_preload: number;
-  created_at: Date;
-  updated_at: Date;
-}
-
 export interface MappedInventoryRow {
+  id: number;
   part_number: string;
   category: string;
   description: string;
   unit: string;
   price: number;
   is_mobile_preload: boolean;
+  status: boolean;
   created_at: Date;
   updated_at: Date;
-}
-
-interface AuditLogEntry {
-  id: number;
-  part_number: string;
-  action: AuditAction;
-  changed_by_name: string;
-  description: string;
-  created_at: Date;
-  raw_changes?: any;
 }
 
 type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'PRELOAD_TOGGLE';
@@ -74,32 +55,22 @@ export class InventoryService {
   // PRIVATE HELPERS
   // ───────────────────────────────────────────────────────────────────────────
 
-  private getCompanyId(jwtUser: JwtUser): string {
-    const companyId =
-      jwtUser.role === 2 ? jwtUser.story_id : jwtUser.Comp_Story_id;
-    if (!companyId) {
-      throw new ForbiddenException('Cannot resolve company for this user');
-    }
+  private getCompanyId(jwtUser: JwtUser): number {
+    const companyId = jwtUser.comp_id;
+    if (!companyId) throw new ForbiddenException('Cannot resolve company for this user');
     return companyId;
   }
 
   private checkAccess(jwtUser: JwtUser): void {
     if (![2, 3].includes(jwtUser.role)) {
-      throw new ForbiddenException(
-        'Only Company Admins and Managers can manage inventory',
-      );
+      throw new ForbiddenException('Only Company Admins and Managers can manage inventory');
     }
   }
 
-  private async validateCategoryExists(
-    categoryName: string,
-    jwtUser: JwtUser,
-  ): Promise<void> {
+  private async validateCategoryExists(categoryName: string, jwtUser: JwtUser): Promise<void> {
     const allCategories = await this.categoryService.findAll(jwtUser);
     const categories = allCategories.data as { id: number; name: string }[];
-    const exists = categories.some(
-      (c) => c.name.toLowerCase() === categoryName.toLowerCase(),
-    );
+    const exists = categories.some((c) => c.name.toLowerCase() === categoryName.toLowerCase());
     if (!exists) {
       throw new BadRequestException(
         `Category "${categoryName}" does not exist. Please select a valid category from the list.`,
@@ -109,127 +80,72 @@ export class InventoryService {
 
   private async getUserName(storyId: string): Promise<string> {
     const [user] = await this.dataSource.query(
-      `SELECT name FROM user_profile WHERE Story_id = ? LIMIT 1`,
+      `SELECT name FROM user_profile WHERE user_id = (SELECT id FROM \`user\` WHERE story_id = ? LIMIT 1) LIMIT 1`,
       [storyId],
     );
     return user?.name || storyId || 'Unknown User';
   }
 
-  private mapRow(row: InventoryRow | InventoryItem): MappedInventoryRow {
+  private mapRow(row: InventoryItem): MappedInventoryRow {
     return {
+      id: row.id,
       part_number: row.part_number,
       category: row.category,
       description: row.description,
       unit: row.unit,
       price: typeof row.price === 'string' ? parseFloat(row.price) : row.price,
-      is_mobile_preload:
-        typeof row.is_mobile_preload === 'number'
-          ? row.is_mobile_preload === 1
-          : row.is_mobile_preload,
+      is_mobile_preload: row.is_mobile_preload === 1,
+      status: row.status,
       created_at: row.created_at,
       updated_at: row.updated_at,
     };
   }
 
-  private async partNumberExistsInActive(
-    partNumber: string,
-    companyId: string,
-  ): Promise<boolean> {
+  private async findItemById(id: number, companyId: number): Promise<InventoryItem> {
     const item = await this.inventoryRepo.findOne({
-      where: {
-        part_number: partNumber,
-        comp_story_id: companyId,
-      },
+      where: { id, comp_id: companyId },
     });
-    return !!item;
+    if (!item) throw new NotFoundException(`Inventory item with id ${id} not found`);
+    return item;
   }
 
   private async partNumberExistsInArchives(
     partNumber: string,
-    companyId: string,
+    companyId: number,
   ): Promise<{ exists: boolean; year?: number }> {
     const currentYear = new Date().getFullYear();
-    const startYear = 2020;
-
-    for (let year = startYear; year <= currentYear + 1; year++) {
+    for (let year = 2020; year <= currentYear + 1; year++) {
       const deleted = await this.deletedRepo.findOne({
-        where: {
-          comp_story_id: companyId,
-          part_number: partNumber,
-          deleted_year: year,
-        },
+        where: { comp_id: companyId, part_number: partNumber, deleted_year: year },
       });
-
-      if (deleted) {
-        return { exists: true, year };
-      }
+      if (deleted) return { exists: true, year };
     }
-
     return { exists: false };
   }
 
-  private async isPartNumberAvailable(
-    partNumber: string,
-    companyId: string,
-  ): Promise<{ available: boolean; reason?: string }> {
-    const inActive = await this.partNumberExistsInActive(partNumber, companyId);
-    if (inActive) {
-      return {
-        available: false,
-        reason: `Part number "${partNumber}" already exists in active inventory`,
-      };
-    }
-
-    const inArchive = await this.partNumberExistsInArchives(
-      partNumber,
-      companyId,
-    );
-    if (inArchive.exists) {
-      return {
-        available: false,
-        reason: `Part number "${partNumber}" was previously used (deleted in ${inArchive.year})`,
-      };
-    }
-
-    return { available: true };
-  }
-
-  private async generateNextPartNumber(companyId: string): Promise<string> {
-    let partNumber: string;
+  private async generateNextPartNumber(companyId: number): Promise<string> {
     let counter = 1;
-
     const lastActive = await this.inventoryRepo.findOne({
-      where: { comp_story_id: companyId },
-      order: { part_number: 'DESC' },
+      where: { comp_id: companyId },
+      order: { id: 'DESC' },
     });
-
     if (lastActive?.part_number) {
       const lastNum = parseInt(lastActive.part_number.replace('PN-', ''), 10);
-      counter = lastNum + 1;
+      if (!isNaN(lastNum)) counter = lastNum + 1;
     }
-
     while (true) {
-      partNumber = `PN-${String(counter).padStart(3, '0')}`;
-
-      const check = await this.isPartNumberAvailable(partNumber, companyId);
-      if (check.available) {
-        return partNumber;
+      const partNumber = `PN-${String(counter).padStart(3, '0')}`;
+      const inActive = await this.inventoryRepo.findOne({ where: { comp_id: companyId, part_number: partNumber } });
+      if (!inActive) {
+        const inArchive = await this.partNumberExistsInArchives(partNumber, companyId);
+        if (!inArchive.exists) return partNumber;
       }
-
       counter++;
-
-      if (counter > 999999) {
-        throw new Error(
-          'Unable to generate part number - all numbers exhausted',
-        );
-      }
+      if (counter > 999999) throw new Error('Unable to generate part number - all numbers exhausted');
     }
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
   // AUDIT LOG
-  // ───────────────────────────────────────────────────────────────────────────
-
   private generateChangeDescription(action: AuditAction, changes: any): string {
     if (action === 'CREATE') return 'Item created';
     if (action === 'DELETE') return 'Item deleted';
@@ -239,182 +155,109 @@ export class InventoryService {
     }
     if (action === 'UPDATE' && changes) {
       const messages: string[] = [];
-      if ('category' in changes)
-        messages.push(`Category changed to ${changes.category.to}`);
+      if ('category' in changes) messages.push(`Category changed to ${changes.category.to}`);
       if ('description' in changes) messages.push(`Description updated`);
       if ('unit' in changes) messages.push(`Unit changed to ${changes.unit.to}`);
-      if ('price' in changes)
-        messages.push(`Price changed to $${changes.price.to}`);
+      if ('price' in changes) messages.push(`Price changed to $${changes.price.to}`);
       return messages.join(', ') || 'Item updated';
     }
     return 'Item modified';
   }
 
   private async writeAuditLog(
-    companyId: string,
+    companyId: number,
+    inventoryId: number,
     action: AuditAction,
     partNumber: string,
     changedBy: string,
     changes: any,
   ): Promise<void> {
     try {
-      const log = this.logRepo.create({
-        part_number: partNumber,
-        comp_story_id: companyId,
-        action,
-        changed_by: changedBy,
-        changes: changes ? JSON.stringify(changes) : undefined,
-      });
-
-      await this.logRepo.save(log);
+      await this.logRepo.save(
+        this.logRepo.create({
+          comp_id: companyId,
+          inventory_id: inventoryId,
+          part_number: partNumber,
+          action,
+          changed_by: changedBy,
+          changes: changes ? JSON.stringify(changes) : undefined,
+        }),
+      );
     } catch (error) {
       this.logger.error(`Failed to write audit log: ${error.message}`);
     }
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
   // CREATE
-  // ───────────────────────────────────────────────────────────────────────────
-
   async create(dto: CreateInventoryItemDto, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
     await this.validateCategoryExists(dto.category, jwtUser);
-
     const partNumber = await this.generateNextPartNumber(companyId);
 
-    this.logger.log(`Creating inventory item with part_number: ${partNumber}`);
-
-    const item = this.inventoryRepo.create({
-      part_number: partNumber,
-      category: dto.category,
-      description: dto.description,
-      unit: dto.unit,
-      price: dto.price,
-      is_mobile_preload: dto.is_mobile_preload ?? false,
-      comp_story_id: companyId,
-    });
-
-    const saved = await this.inventoryRepo.save(item);
-
-    await this.writeAuditLog(
-      companyId,
-      'CREATE',
-      partNumber,
-      jwtUser.story_id,
-      null,
+    const saved = await this.inventoryRepo.save(
+      this.inventoryRepo.create({
+        comp_id: companyId,
+        part_number: partNumber,
+        category: dto.category,
+        description: dto.description,
+        unit: dto.unit,
+        price: dto.price,
+        is_mobile_preload: dto.is_mobile_preload ? 1 : 0,
+        status: true,
+      }),
     );
 
-    return ApiResponse.success(
-      this.mapRow(saved),
-      `Inventory item "${partNumber}" created successfully`,
-    );
+    await this.writeAuditLog(companyId, saved.id, 'CREATE', saved.part_number, jwtUser.story_id, null);
+
+    return ApiResponse.success(this.mapRow(saved), `Inventory item "${partNumber}" created successfully`);
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // READ
-  // ───────────────────────────────────────────────────────────────────────────
-
+  // READ ALL
   async findAll(query: GetInventoryQueryDto, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
-
     const { page, limit, search, category, is_mobile_preload } = query;
 
-    const queryBuilder = this.inventoryRepo
-      .createQueryBuilder('item')
-      .where('item.comp_story_id = :companyId', { companyId });
+    const qb = this.inventoryRepo.createQueryBuilder('item')
+      .where('item.comp_id = :companyId', { companyId });
 
     if (search) {
-      queryBuilder.andWhere(
+      qb.andWhere(
         '(item.part_number LIKE :search OR item.description LIKE :search OR item.category LIKE :search)',
         { search: `%${search}%` },
       );
     }
-
-    if (category) {
-      queryBuilder.andWhere('item.category = :category', { category });
-    }
-
+    if (category) qb.andWhere('item.category = :category', { category });
     if (is_mobile_preload !== undefined) {
-      queryBuilder.andWhere('item.is_mobile_preload = :preload', {
-        preload: is_mobile_preload,
-      });
+      qb.andWhere('item.is_mobile_preload = :preload', { preload: is_mobile_preload ? 1 : 0 });
     }
 
-    queryBuilder.orderBy('item.part_number', 'ASC');
+    qb.orderBy('item.id', 'ASC');
 
     const shouldPaginate = page !== undefined && limit !== undefined;
-
     if (shouldPaginate) {
-      const offset = (page - 1) * limit;
-
-      const [items, total] = await queryBuilder
-        .skip(offset)
-        .take(limit)
-        .getManyAndCount();
-
-      return ApiResponse.paginated(
-        items.map((item) => this.mapRow(item as any)),
-        total,
-        page,
-        limit,
-        'Inventory items fetched successfully',
-      );
-    } else {
-      const items = await queryBuilder.getMany();
-
-      return ApiResponse.success(
-        items.map((item) => this.mapRow(item as any)),
-        'Inventory items fetched successfully',
-      );
+      const [items, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
+      return ApiResponse.paginated(items.map((i) => this.mapRow(i)), total, page, limit, 'Inventory items fetched successfully');
     }
+    const items = await qb.getMany();
+    return ApiResponse.success(items.map((i) => this.mapRow(i)), 'Inventory items fetched successfully');
   }
 
-  async findOne(partNumber: string, jwtUser: JwtUser) {
+  // READ ONE by id
+  async findOne(id: number, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
-
-    const item = await this.inventoryRepo.findOne({
-      where: {
-        part_number: partNumber,
-        comp_story_id: companyId,
-      },
-    });
-
-    if (!item) {
-      throw new NotFoundException(`Inventory item "${partNumber}" not found`);
-    }
-
-    return ApiResponse.success(
-      this.mapRow(item as any),
-      'Inventory item fetched successfully',
-    );
+    const item = await this.findItemById(id, companyId);
+    return ApiResponse.success(this.mapRow(item), 'Inventory item fetched successfully');
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // UPDATE
-  // ───────────────────────────────────────────────────────────────────────────
-
-  async update(
-    partNumber: string,
-    dto: UpdateInventoryItemDto,
-    jwtUser: JwtUser,
-  ) {
+  // UPDATE by id
+  async update(id: number, dto: UpdateInventoryItemDto, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
-
-    const item = await this.inventoryRepo.findOne({
-      where: {
-        part_number: partNumber,
-        comp_story_id: companyId,
-      },
-    });
-
-    if (!item) {
-      throw new NotFoundException(`Inventory item "${partNumber}" not found`);
-    }
+    const item = await this.findItemById(id, companyId);
 
     const auditChanges: Record<string, any> = {};
 
@@ -423,34 +266,24 @@ export class InventoryService {
       auditChanges.category = { from: item.category, to: dto.category };
       item.category = dto.category;
     }
-
     if (dto.description !== undefined && dto.description !== item.description) {
-      auditChanges.description = {
-        from: item.description,
-        to: dto.description,
-      };
+      auditChanges.description = { from: item.description, to: dto.description };
       item.description = dto.description;
     }
-
     if (dto.unit !== undefined && dto.unit !== item.unit) {
       auditChanges.unit = { from: item.unit, to: dto.unit };
       item.unit = dto.unit;
     }
-
     if (dto.price !== undefined && dto.price !== item.price) {
       auditChanges.price = { from: item.price, to: dto.price };
       item.price = dto.price;
     }
-
-    if (
-      dto.is_mobile_preload !== undefined &&
-      dto.is_mobile_preload !== item.is_mobile_preload
-    ) {
-      auditChanges.is_mobile_preload = {
-        from: item.is_mobile_preload,
-        to: dto.is_mobile_preload,
-      };
-      item.is_mobile_preload = dto.is_mobile_preload;
+    if (dto.is_mobile_preload !== undefined) {
+      const newVal = dto.is_mobile_preload ? 1 : 0;
+      if (newVal !== item.is_mobile_preload) {
+        auditChanges.is_mobile_preload = { from: item.is_mobile_preload, to: newVal };
+        item.is_mobile_preload = newVal;
+      }
     }
 
     if (Object.keys(auditChanges).length === 0) {
@@ -458,232 +291,119 @@ export class InventoryService {
     }
 
     const updated = await this.inventoryRepo.save(item);
+    await this.writeAuditLog(companyId, item.id, 'UPDATE', item.part_number, jwtUser.story_id, auditChanges);
 
-    if (Object.keys(auditChanges).length > 0) {
-      await this.writeAuditLog(
-        companyId,
-        'UPDATE',
-        partNumber,
-        jwtUser.story_id,
-        auditChanges,
-      );
-    }
-
-    return ApiResponse.success(
-      this.mapRow(updated as any),
-      'Inventory item updated successfully',
-    );
+    return ApiResponse.success(this.mapRow(updated), 'Inventory item updated successfully');
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // DELETE (SOFT DELETE - MOVE TO ARCHIVE)
-  // ───────────────────────────────────────────────────────────────────────────
-
-  async remove(partNumber: string, jwtUser: JwtUser) {
+  // DELETE by id (move to archive)
+  async remove(id: number, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
-
-    const item = await this.inventoryRepo.findOne({
-      where: {
-        part_number: partNumber,
-        comp_story_id: companyId,
-      },
-    });
-
-    if (!item) {
-      throw new NotFoundException(`Inventory item "${partNumber}" not found`);
-    }
-
+    const item = await this.findItemById(id, companyId);
     const currentYear = new Date().getFullYear();
 
-    this.logger.log(
-      `Soft deleting ${partNumber} to archive for year ${currentYear}`,
+    await this.deletedRepo.save(
+      this.deletedRepo.create({
+        comp_id: companyId,
+        part_number: item.part_number,
+        category: item.category,
+        description: item.description,
+        unit: item.unit,
+        price: item.price,
+        is_mobile_preload: item.is_mobile_preload,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+        deleted_by: jwtUser.story_id,
+        deleted_year: currentYear,
+      }),
     );
 
-    const archived = this.deletedRepo.create({
-      part_number: item.part_number,
-      comp_story_id: companyId,
-      category: item.category,
-      description: item.description,
-      unit: item.unit,
-      price: item.price,
-      is_mobile_preload: item.is_mobile_preload,
-      created_at: item.created_at,
-      updated_at: item.updated_at,
-      deleted_by: jwtUser.story_id,
-      deleted_year: currentYear,
-    });
-
-    await this.deletedRepo.save(archived);
-
-    await this.writeAuditLog(
-      companyId,
-      'DELETE',
-      partNumber,
-      jwtUser.story_id,
-      null,
-    );
+    await this.writeAuditLog(companyId, item.id, 'DELETE', item.part_number, jwtUser.story_id, null);
 
     await this.inventoryRepo.remove(item);
 
-    this.logger.log(`${partNumber} archived successfully`);
-
-    return ApiResponse.ok(
-      `Inventory item "${partNumber}" deleted and archived successfully`,
-    );
+    return ApiResponse.ok(`Inventory item "${item.part_number}" deleted successfully`);
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // TOGGLE MOBILE PRELOAD
-  // ───────────────────────────────────────────────────────────────────────────
-
-  async toggleMobilePreload(partNumber: string, jwtUser: JwtUser) {
+  // TOGGLE MOBILE PRELOAD by id
+  async toggleMobilePreload(id: number, jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
+    const item = await this.findItemById(id, companyId);
 
-    const item = await this.inventoryRepo.findOne({
-      where: {
-        part_number: partNumber,
-        comp_story_id: companyId,
-      },
-    });
-
-    if (!item) {
-      throw new NotFoundException(`Inventory item "${partNumber}" not found`);
-    }
-
-    const currentFlag = item.is_mobile_preload;
-    const newFlag = !currentFlag;
-
-    item.is_mobile_preload = newFlag;
+    const oldVal = item.is_mobile_preload;
+    const newVal = oldVal === 1 ? 0 : 1;
+    item.is_mobile_preload = newVal;
     const updated = await this.inventoryRepo.save(item);
 
-    await this.writeAuditLog(
-      companyId,
-      'PRELOAD_TOGGLE',
-      partNumber,
-      jwtUser.story_id,
-      {
-        is_mobile_preload: { from: currentFlag, to: newFlag },
-      },
-    );
+    await this.writeAuditLog(companyId, item.id, 'PRELOAD_TOGGLE', item.part_number, jwtUser.story_id, {
+      is_mobile_preload: { from: oldVal, to: newVal },
+    });
 
     return ApiResponse.success(
-      this.mapRow(updated as any),
-      `Preload to Mobile ${newFlag ? 'enabled' : 'disabled'} for "${partNumber}"`,
+      this.mapRow(updated),
+      `Preload to Mobile ${newVal ? 'enabled' : 'disabled'} for "${item.part_number}"`,
     );
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
   // MOBILE PRELOADED ITEMS
-  // ───────────────────────────────────────────────────────────────────────────
-
   async getMobilePreloadedItems(jwtUser: JwtUser) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
-
     const items = await this.inventoryRepo.find({
-      where: {
-        comp_story_id: companyId,
-        is_mobile_preload: true,
-      },
-      order: {
-        part_number: 'ASC',
-      },
+      where: { comp_id: companyId, is_mobile_preload: 1 },
+      order: { id: 'ASC' },
     });
-
-    return ApiResponse.success(
-      items.map((item) => this.mapRow(item as any)),
-      'Mobile preloaded items fetched successfully',
-    );
+    return ApiResponse.success(items.map((i) => this.mapRow(i)), 'Mobile preloaded items fetched successfully');
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // AUDIT LOGS
-  // ───────────────────────────────────────────────────────────────────────────
-
+  // AUDIT LOGS — filtered by inventory_id
   async getAuditLogs(jwtUser: JwtUser, query: GetAuditLogsQueryDto) {
-  this.checkAccess(jwtUser);
-  const companyId = this.getCompanyId(jwtUser);
+    this.checkAccess(jwtUser);
+    const companyId = this.getCompanyId(jwtUser);
+    const { page, limit, partNumber, search } = query;
 
-  const { page, limit, partNumber, search } = query;
+    const qb = this.logRepo.createQueryBuilder('log')
+      .where('log.comp_id = :companyId', { companyId });
 
-  const queryBuilder = this.logRepo
-    .createQueryBuilder('log')
-    .where('log.comp_story_id = :companyId', { companyId });
+    if (partNumber) qb.andWhere('log.inventory_id = :inventoryId', { inventoryId: partNumber });
+    if (search) qb.andWhere('log.part_number LIKE :search', { search: `%${search}%` });
 
-  if (partNumber) {
-    queryBuilder.andWhere('log.part_number = :partNumber', { partNumber });
-  }
-  if (search) {
-    queryBuilder.andWhere('log.part_number LIKE :search', { search: `%${search}%` });
-  }
+    qb.orderBy('log.created_at', 'DESC');
 
-  queryBuilder.orderBy('log.created_at', 'DESC');
-
-  const shouldPaginate = page !== undefined && limit !== undefined;
-
-  if (shouldPaginate) {
-    const [rawLogs, total] = await queryBuilder
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getManyAndCount();
-
-    const enriched = await Promise.all(rawLogs.map(async (log: any) => {
-      const changesObj = log.changes ? JSON.parse(log.changes) : null;
-      return {
+    const shouldPaginate = page !== undefined && limit !== undefined;
+    const enrich = async (logs: InventoryLog[]) =>
+      Promise.all(logs.map(async (log) => ({
         id: log.id,
+        inventory_id: log.inventory_id,
         part_number: log.part_number,
         action: log.action,
         changed_by_name: await this.getUserName(log.changed_by),
-        description: this.generateChangeDescription(log.action, changesObj),
+        description: this.generateChangeDescription(log.action as AuditAction, log.changes ? JSON.parse(log.changes) : null),
         created_at: log.created_at,
-      };
-    }));
+      })));
 
-    return ApiResponse.paginated(enriched, total, page, limit, 'Audit logs fetched successfully');
-  } else {
-    const rawLogs = await queryBuilder.getMany();
-
-    const enriched = await Promise.all(rawLogs.map(async (log: any) => {
-      const changesObj = log.changes ? JSON.parse(log.changes) : null;
-      return {
-        id: log.id,
-        part_number: log.part_number,
-        action: log.action,
-        changed_by_name: await this.getUserName(log.changed_by),
-        description: this.generateChangeDescription(log.action, changesObj),
-        created_at: log.created_at,
-      };
-    }));
-
-    return ApiResponse.success(enriched, 'Audit logs fetched successfully');
+    if (shouldPaginate) {
+      const [rawLogs, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
+      return ApiResponse.paginated(await enrich(rawLogs), total, page, limit, 'Audit logs fetched successfully');
+    }
+    const rawLogs = await qb.getMany();
+    return ApiResponse.success(await enrich(rawLogs), 'Audit logs fetched successfully');
   }
-}
 
-  // ───────────────────────────────────────────────────────────────────────────
   // ARCHIVE MANAGEMENT
-  // ───────────────────────────────────────────────────────────────────────────
-
   async getArchivedItems(jwtUser: JwtUser, year?: number) {
     this.checkAccess(jwtUser);
     const companyId = this.getCompanyId(jwtUser);
 
-    const queryBuilder = this.deletedRepo
-      .createQueryBuilder('deleted')
-      .where('deleted.comp_story_id = :companyId', { companyId });
+    const qb = this.deletedRepo.createQueryBuilder('deleted')
+      .where('deleted.comp_id = :companyId', { companyId });
 
-    if (year) {
-      queryBuilder.andWhere('deleted.deleted_year = :year', { year });
-    }
+    if (year) qb.andWhere('deleted.deleted_year = :year', { year });
+    qb.orderBy('deleted.deleted_at', 'DESC');
 
-    queryBuilder.orderBy('deleted.deleted_at', 'DESC');
-
-    const allArchived = await queryBuilder.getMany();
-
-    return ApiResponse.success(
-      allArchived,
-      `Found ${allArchived.length} archived items`,
-    );
+    const allArchived = await qb.getMany();
+    return ApiResponse.success(allArchived, `Found ${allArchived.length} archived items`);
   }
 }
