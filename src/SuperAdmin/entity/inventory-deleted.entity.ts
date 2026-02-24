@@ -2,18 +2,20 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
+  Index,
 } from 'typeorm';
 
 @Entity({ name: 'inventory_deleted' })
 export class InventoryDeleted {
-  @PrimaryGeneratedColumn()
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id: number;
+
+  @Index()
+  @Column({ type: 'bigint', nullable: false, name: 'comp_id' })
+  comp_id: number;
 
   @Column({ type: 'varchar', length: 50 })
   part_number: string;
-
-  @Column({ type: 'varchar', length: 50 })
-  comp_story_id: string;
 
   @Column({ type: 'varchar', length: 100 })
   category: string;
@@ -27,8 +29,8 @@ export class InventoryDeleted {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   price: number;
 
-  @Column({ type: 'boolean', default: false })
-  is_mobile_preload: boolean;
+  @Column({ type: 'tinyint', default: 0, name: 'is_mobile_preload' })
+  is_mobile_preload: number;
 
   @Column({ type: 'timestamp', nullable: true })
   created_at?: Date;

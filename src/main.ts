@@ -7,10 +7,10 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(cookieParser());
   app.enableCors({
-    origin: ['http://192.168.29.159:5173', 'http://localhost:5173'],
+    origin: ['http://170.64.151.192:3001', 'http://192.168.29.159:3001', 'http://localhost:3001'],
     credentials: true,
-    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Accept', 'Authorization'],
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Accept', 'Authorization', 'Origin', 'X-Requested-With'],
   });
 
   app.useGlobalPipes(
@@ -24,7 +24,8 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(process.env.PORT ?? 3000);
+  const port = Number(process.env.BACKEND_PORT || 4000);
+  await app.listen(port, '0.0.0.0');
 }
 bootstrap().catch((err) => {
   console.error(err);

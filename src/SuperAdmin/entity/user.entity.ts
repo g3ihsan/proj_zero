@@ -5,66 +5,62 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   BeforeInsert,
-  BeforeUpdate,
   Unique,
+  DeleteDateColumn,
+  Index,
 } from 'typeorm';
 
-export type UserRole = 'user' | 'Company Admin' | 'superadmin' | 'supervisor';
-
-@Entity()
+@Entity('user')
 @Unique(['email'])
-@Unique(['Story_id', 'Comp_Story_id'])
+@Unique(['story_id', 'comp_id'])
 export class User {
-  @PrimaryGeneratedColumn()
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id: number;
 
-  @Column({ default: 'AUTH-002' })
-  Story_id: string;
+  @Column({ type: 'varchar', length: 255, default: 'AUTH-002' })
+  story_id: string;
 
-  @Column({ default: 'default@email.com' })
+  @Column({ type: 'bigint', nullable: true, name: 'comp_id' })
+  comp_id: number | null;
+
+  @Column({ type: 'varchar', length: 255, default: 'default@email.com' })
   email: string;
 
-  @Column()
+  @Column({ type: 'varchar', length: 255 })
   password: string;
 
-  @Column({ default: true })
-  isActive: boolean;
-
+  @Index()
   @Column({ type: 'int', default: 1 })
   role: number;
 
-  @Column({ nullable: true })
-  Comp_Story_id: string;
+  @Column({ type: 'boolean', default: true })
+  status: boolean;
 
-  @Column({ default: 0 })
-  failedAttempts: number;
+  @Column({ type: 'int', default: 0 })
+  failed_attempts: number;
 
   @Column({ type: 'timestamp', nullable: true })
-  lockUntil: Date | null;
+  lock_until: Date | null;
 
   @Column({ type: 'text', nullable: true })
-  refreshToken: string | null;
+  refresh_token: string | null;
 
-  @CreateDateColumn()
-  createdAt: Date;
+  @CreateDateColumn({ type: 'timestamp', name: 'created_at' })
+  created_at: Date;
 
-  @UpdateDateColumn()
-  updatedAt: Date;
+  @UpdateDateColumn({ type: 'timestamp', name: 'updated_at' })
+  updated_at: Date;
 
-  // AUTOMATIC PASSWORD HASHING
+  @DeleteDateColumn({ type: 'timestamp', nullable: true, name: 'deleted_at' })
+  deleted_at: Date | null;
+
   @BeforeInsert()
   beforeInsert() {
-    // default email & user values if not provided
     if (!this.email) {
       this.email = 'default@email.com';
     }
-    if (!this.Story_id) {
-      this.Story_id = 'defaultUser';
+    if (!this.story_id) {
+      this.story_id = 'defaultUser';
     }
-  }
-
-  @BeforeUpdate()
-  async beforeUpdate() {
-    // Hash password only if changed & not already hashed
   }
 }

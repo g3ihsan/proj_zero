@@ -11,59 +11,66 @@ import {
 import * as bcrypt from 'bcrypt';
 import { User } from '../../user-login.service';
 import { Manager } from '../../../entity/manager.entity';
+import { UserProfile } from '../../../entity/user-profile.entity';
 import { MailgunService } from 'src/mailgun/mailgun.service';
-import { UserProfileService } from '../../UserProfile/user-profile.service';
 
 jest.mock('bcrypt');
 
 describe('ManagersService', () => {
   let service: ManagersService;
 
+  function mockQb(resolveValue: any = null) {
+    const qb: any = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      withDeleted: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue(resolveValue),
+      execute: jest.fn().mockResolvedValue({}),
+    };
+    return qb;
+  }
+
   const mockManagerRepo = {
     findOne: jest.fn(),
     find: jest.fn(),
-    create: jest.fn(),
     save: jest.fn(),
-    remove: jest.fn(),
     update: jest.fn(),
+    createQueryBuilder: jest.fn(),
   };
 
   const mockUserRepo = {
     findOne: jest.fn(),
     save: jest.fn(),
-    remove: jest.fn(),
     update: jest.fn(),
+    create: jest.fn((data) => data),
+    createQueryBuilder: jest.fn(),
+  };
+
+  const mockUserProfileRepo = {
+    save: jest.fn(),
+    update: jest.fn(),
+    create: jest.fn((data) => data),
   };
 
   const mockMailgunService = { sendEmail: jest.fn() };
-  const mockUserProfileService = {
-    createUserProfile: jest.fn(),
-    deleteUserProfile: jest.fn(),
-  };
 
   const mockEntityManager = {
     findOne: jest.fn(),
-    createQueryBuilder: jest.fn(),
-    save: jest.fn().mockResolvedValue({}),
+    save: jest.fn().mockResolvedValue({ id: 99 }),
     update: jest.fn().mockResolvedValue({}),
+    create: jest.fn((_, data) => data),
+    createQueryBuilder: jest.fn(),
   };
 
   const mockDataSource = {
     transaction: jest.fn((cb) => cb(mockEntityManager)),
   };
 
-  const jwtUser = { userId: 1, email: 'admin@company.com', role: 2, role_name: 'Company Admin', story_id: 'COMP-001', Comp_Story_id: null };
-  const nonAdminUser = { userId: 2, email: 'other@mail.com', role: 1, role_name: 'SuperAdmin', story_id: 'X', Comp_Story_id: null };
-
-  function mockQb() {
-    return {
-      insert: jest.fn().mockReturnThis(),
-      into: jest.fn().mockReturnThis(),
-      values: jest.fn().mockReturnThis(),
-      orUpdate: jest.fn().mockReturnThis(),
-      execute: jest.fn().mockResolvedValue({}),
-    };
-  }
+  const jwtUser = { story_id: 'COMP-001', comp_id: 1, role: 2 };
+  const nonAdminUser = { story_id: 'SUPER-001', comp_id: null, role: 1 };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -71,8 +78,8 @@ describe('ManagersService', () => {
         ManagersService,
         { provide: getRepositoryToken(Manager), useValue: mockManagerRepo },
         { provide: getRepositoryToken(User), useValue: mockUserRepo },
+        { provide: getRepositoryToken(UserProfile), useValue: mockUserProfileRepo },
         { provide: MailgunService, useValue: mockMailgunService },
-        { provide: UserProfileService, useValue: mockUserProfileService },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
@@ -80,77 +87,54 @@ describe('ManagersService', () => {
     service = module.get<ManagersService>(ManagersService);
     jest.clearAllMocks();
 
-    // Default safe mocks
     mockDataSource.transaction.mockImplementation((cb) => cb(mockEntityManager));
     mockEntityManager.findOne.mockResolvedValue(null);
-    mockEntityManager.save.mockResolvedValue({});
+    mockEntityManager.save.mockResolvedValue({ id: 99 });
     mockEntityManager.update.mockResolvedValue({});
+    mockEntityManager.create.mockImplementation((_, data) => data);
     mockEntityManager.createQueryBuilder.mockReturnValue(mockQb());
+    mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb(null));
+    mockUserRepo.createQueryBuilder.mockReturnValue(mockQb(null));
   });
 
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // CREATE
-  // ═══════════════════════════════════════════════════════════════
   describe('create', () => {
-    const dto = {
-      firstName: 'John',
-      lastName: 'Doe',
-      email: 'john@mail.com',
-      phone: '9999999999',
-    } as any;
+    const dto = { firstName: 'John', lastName: 'Doe', email: 'john@mail.com', phone: '9999999999' } as any;
 
-    it('should throw ForbiddenException when user is not Company Admin', async () => {
+    it('should throw ForbiddenException when user is not Company Admin (role 2)', async () => {
       await expect(service.create(dto, nonAdminUser)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should throw ConflictException with "in your company" message when email exists in same company', async () => {
-      // Global email check finds user in SAME company
-      mockUserRepo.findOne.mockResolvedValueOnce({
-        id: 1,
-        email: dto.email,
-        Comp_Story_id: jwtUser.story_id,
-      });
-
+    it('should throw ConflictException with "in your company" when email exists in same company', async () => {
+      mockUserRepo.createQueryBuilder.mockReturnValue(
+        mockQb({ id: 1, email: dto.email, comp_id: jwtUser.comp_id }),
+      );
       const err = await service.create(dto, jwtUser).catch((e) => e);
       expect(err).toBeInstanceOf(ConflictException);
       expect(err.message).toContain('already in use in your company');
     });
 
-    it('should throw ConflictException with "already registered in the system" when email exists in a DIFFERENT company', async () => {
-      // Global email check finds user in a DIFFERENT company
-      mockUserRepo.findOne.mockResolvedValueOnce({
-        id: 99,
-        email: dto.email,
-        Comp_Story_id: 'OTHER-COMP',
-      });
-
+    it('should throw ConflictException with "already registered in the system" when email exists in a different company', async () => {
+      mockUserRepo.createQueryBuilder.mockReturnValue(
+        mockQb({ id: 50, email: dto.email, comp_id: 999 }),
+      );
       const err = await service.create(dto, jwtUser).catch((e) => e);
       expect(err).toBeInstanceOf(ConflictException);
       expect(err.message).toContain('already registered in the system');
     });
 
-    it('should throw ConflictException on email race condition inside transaction', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null);
-      mockManagerRepo.findOne.mockResolvedValueOnce(null);
-      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
-      // Inside transaction — duplicate found
-      mockEntityManager.findOne.mockResolvedValueOnce({
-        email: dto.email,
-        Comp_Story_id: jwtUser.story_id,
+    it('should create manager successfully with a globally unique email', async () => {
+      mockUserRepo.createQueryBuilder.mockReturnValue(mockQb(null)); 
+      let callCount = 0;
+      mockManagerRepo.createQueryBuilder.mockImplementation(() => {
+        callCount++;
+        return callCount === 1 ? mockQb(null) : mockQb({ story_id: 'MANA-002' });
       });
-
-      await expect(service.create(dto, jwtUser)).rejects.toThrow(ConflictException);
-    });
-
-    it('should create manager successfully with globally unique email', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null); // global email clear
-      mockManagerRepo.findOne.mockResolvedValueOnce({ Story_id: 'MANA-002' }); // last manager
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
-      mockEntityManager.findOne.mockResolvedValueOnce(null); // no race condition
 
       const result = await service.create(dto, jwtUser);
       expect(result.message).toBe('Manager created successfully');
@@ -158,21 +142,31 @@ describe('ManagersService', () => {
       expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
     });
 
-    it('should generate MANA-001 when this is the first manager', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null);
-      mockManagerRepo.findOne.mockResolvedValueOnce(null); // no previous managers
+    it('should generate MANA-001 as first code when no managers exist', async () => {
+      mockUserRepo.createQueryBuilder.mockReturnValue(mockQb(null));
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb(null));
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
-      mockEntityManager.findOne.mockResolvedValueOnce(null);
 
       const result = await service.create(dto, jwtUser);
       expect(result.managerCode).toBe('MANA-001');
     });
 
-    it('should handle ER_DUP_ENTRY database error as ConflictException', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null);
-      mockManagerRepo.findOne.mockResolvedValueOnce(null);
+    it('should restore a soft-deleted manager when same email is used', async () => {
+      const deletedManager = { id: 7, user_id: 30, story_id: 'MANA-007', email: dto.email };
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb(deletedManager));
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
-      const dupError = new Error('Duplicate entry') as any;
+      mockEntityManager.createQueryBuilder.mockReturnValue(mockQb());
+
+      const result = await service.create(dto, jwtUser);
+      expect(result.message).toBe('Manager restored successfully');
+      expect(result.managerId).toBe(7);
+    });
+
+    it('should handle ER_DUP_ENTRY database error as ConflictException', async () => {
+      mockUserRepo.createQueryBuilder.mockReturnValue(mockQb(null));
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb(null));
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
+      const dupError: any = new Error('Duplicate');
       dupError.code = 'ER_DUP_ENTRY';
       mockDataSource.transaction.mockRejectedValueOnce(dupError);
 
@@ -180,98 +174,79 @@ describe('ManagersService', () => {
     });
 
     it('should throw BadRequestException for unknown errors', async () => {
-      mockUserRepo.findOne.mockRejectedValueOnce(new Error('DB connection failed'));
+      mockUserRepo.createQueryBuilder.mockReturnValue({
+        ...mockQb(),
+        getOne: jest.fn().mockRejectedValue(new Error('DB timeout')),
+      });
       await expect(service.create(dto, jwtUser)).rejects.toThrow(BadRequestException);
     });
 
-    it('should not throw if email send fails (non-blocking)', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null);
-      mockManagerRepo.findOne.mockResolvedValueOnce(null);
+    it('should not fail if mailgun throws after creation (non-blocking)', async () => {
+      mockUserRepo.createQueryBuilder.mockReturnValue(mockQb(null));
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb(null));
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
-      mockEntityManager.findOne.mockResolvedValueOnce(null);
-      mockMailgunService.sendEmail.mockImplementation(() => {
-        throw new Error('Mail service down');
-      });
+      mockMailgunService.sendEmail.mockImplementation(() => { throw new Error('Mail fail'); });
 
       const result = await service.create(dto, jwtUser);
       expect(result.message).toBe('Manager created successfully');
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // FIND ALL
-  // ═══════════════════════════════════════════════════════════════
   describe('findAll', () => {
     it('should throw ForbiddenException for non-admin', async () => {
       await expect(service.findAll(nonAdminUser)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should return all managers for the company', async () => {
-      const managers = [
-        { Story_id: 'MANA-001', comp_story_id: 'COMP-001' },
-        { Story_id: 'MANA-002', comp_story_id: 'COMP-001' },
-      ];
+    it('should return all managers for the company ordered by id ASC', async () => {
+      const managers = [{ id: 1, story_id: 'MANA-001', comp_id: 1 }, { id: 2, story_id: 'MANA-002', comp_id: 1 }];
       mockManagerRepo.find.mockResolvedValueOnce(managers);
 
       const result = await service.findAll(jwtUser);
       expect(result).toEqual(managers);
       expect(mockManagerRepo.find).toHaveBeenCalledWith({
-        where: { comp_story_id: jwtUser.story_id },
+        where: { comp_id: 1 },
         order: { id: 'ASC' },
       });
     });
 
-    it('should return empty array when company has no managers', async () => {
+    it('should return empty array when no managers exist', async () => {
       mockManagerRepo.find.mockResolvedValueOnce([]);
-      const result = await service.findAll(jwtUser);
-      expect(result).toEqual([]);
+      expect(await service.findAll(jwtUser)).toEqual([]);
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // FIND ONE
-  // ═══════════════════════════════════════════════════════════════
   describe('findOne', () => {
     it('should throw ForbiddenException for non-admin', async () => {
-      await expect(service.findOne('MANA-001', nonAdminUser)).rejects.toThrow(ForbiddenException);
+      await expect(service.findOne(1, nonAdminUser)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should return the manager when found', async () => {
-      const manager = { Story_id: 'MANA-001', comp_story_id: 'COMP-001' };
+    it('should return manager when found by id', async () => {
+      const manager = { id: 1, story_id: 'MANA-001', comp_id: 1 };
       mockManagerRepo.findOne.mockResolvedValueOnce(manager);
-
-      const result = await service.findOne('MANA-001', jwtUser);
-      expect(result).toEqual(manager);
+      expect(await service.findOne(1, jwtUser)).toEqual(manager);
     });
 
-    it('should throw NotFoundException when manager does not exist', async () => {
+    it('should throw NotFoundException when manager not found', async () => {
       mockManagerRepo.findOne.mockResolvedValueOnce(null);
-      await expect(service.findOne('BAD-ID', jwtUser)).rejects.toThrow(NotFoundException);
+      await expect(service.findOne(999, jwtUser)).rejects.toThrow(NotFoundException);
     });
 
-    it('should scope the lookup to the requesting company (cross-company isolation)', async () => {
+    it('should scope lookup to the requesting company (cross-company isolation)', async () => {
       mockManagerRepo.findOne.mockResolvedValueOnce(null);
-      await service.findOne('MANA-001', jwtUser).catch(() => {});
-
+      await service.findOne(1, jwtUser).catch(() => {});
       expect(mockManagerRepo.findOne).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ comp_story_id: jwtUser.story_id }),
-        }),
+        expect.objectContaining({ where: expect.objectContaining({ comp_id: 1 }) }),
       );
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
-  // UPDATE
-  // ═══════════════════════════════════════════════════════════════
-  describe('updateByStoryId', () => {
+  // UPDATE BY ID
+  describe('updateById', () => {
     const existingManager = {
-      Story_id: 'MANA-001',
-      first_name: 'John',
-      last_name: 'Doe',
-      email: 'john@mail.com',
-      phone: '111',
-      comp_story_id: 'COMP-001',
+      id: 1, user_id: 30, story_id: 'MANA-001', first_name: 'John', last_name: 'Doe',
+      email: 'john@mail.com', phone: '111', comp_id: 1,
     } as any;
 
     beforeEach(() => {
@@ -279,166 +254,105 @@ describe('ManagersService', () => {
     });
 
     it('should throw ForbiddenException for non-admin', async () => {
-      await expect(
-        service.updateByStoryId('MANA-001', { firstName: 'X' } as any, nonAdminUser),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.updateById(1, { firstName: 'X' } as any, nonAdminUser)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should update first name successfully', async () => {
-      const result = await service.updateByStoryId(
-        'MANA-001',
-        { firstName: 'Updated' } as any,
-        jwtUser,
-      );
+    it('should update firstName, lastName successfully', async () => {
+      const result = await service.updateById(1, { firstName: 'Updated', lastName: 'Mgr' } as any, jwtUser);
       expect(result.message).toBe('Manager updated successfully');
+      expect(mockDataSource.transaction).toHaveBeenCalled();
     });
 
-    it('should throw ConflictException if new email belongs to another user in same company', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce({
-        Story_id: 'MANA-099',
-        Comp_Story_id: jwtUser.story_id, // same company, different user
-      });
-
+    it('should throw ConflictException if new email is taken by another user in same company', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 99, comp_id: jwtUser.comp_id });
       await expect(
-        service.updateByStoryId('MANA-001', { email: 'taken@mail.com' } as any, jwtUser),
+        service.updateById(1, { email: 'taken@mail.com' } as any, jwtUser),
       ).rejects.toThrow(ConflictException);
     });
 
     it('should throw ConflictException if new email exists in a different company (global uniqueness)', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce({
-        Story_id: 'OTHER-USER',
-        Comp_Story_id: 'ANOTHER-COMP',
-      });
-
-      const err = await service
-        .updateByStoryId('MANA-001', { email: 'other@company.com' } as any, jwtUser)
-        .catch((e) => e);
-
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 5, comp_id: 999 });
+      const err = await service.updateById(1, { email: 'other@company.com' } as any, jwtUser).catch((e) => e);
       expect(err).toBeInstanceOf(ConflictException);
       expect(err.message).toContain('already registered in the system');
     });
 
-    it('should skip email conflict check if email is not changing', async () => {
-      await service.updateByStoryId(
-        'MANA-001',
-        { firstName: 'NameOnly' } as any, // no email field
-        jwtUser,
-      );
+    it('should not check email conflict when email is unchanged', async () => {
+      await service.updateById(1, { email: 'john@mail.com' } as any, jwtUser);
       expect(mockUserRepo.findOne).not.toHaveBeenCalled();
     });
 
-    it('should sync email, name, and phone to User and UserProfile tables via transaction', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null);
-
-      await service.updateByStoryId(
-        'MANA-001',
-        { email: 'new@mail.com', firstName: 'New', phone: '999' } as any,
-        jwtUser,
-      );
-
+    it('should sync email, user and userProfile via transaction', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce(null); 
+      await service.updateById(1, { email: 'new@mail.com', firstName: 'Updated', phone: '999' } as any, jwtUser);
       expect(mockDataSource.transaction).toHaveBeenCalled();
-      // Both user and userprofile updates should happen
       expect(mockEntityManager.update).toHaveBeenCalledTimes(2);
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
-  // DELETE
-  // ═══════════════════════════════════════════════════════════════
-  describe('removeByStoryId', () => {
+  // REMOVE BY ID (SOFT DELETE)
+  describe('removeById', () => {
     it('should throw ForbiddenException for non-admin', async () => {
-      await expect(
-        service.removeByStoryId('MANA-001', nonAdminUser),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.removeById(1, nonAdminUser)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should throw NotFoundException when manager does not exist', async () => {
+    it('should throw NotFoundException when manager not found', async () => {
       mockManagerRepo.findOne.mockResolvedValueOnce(null);
-      await expect(service.removeByStoryId('BAD-ID', jwtUser)).rejects.toThrow(NotFoundException);
+      await expect(service.removeById(999, jwtUser)).rejects.toThrow(NotFoundException);
     });
 
-    it('should delete manager, user profile, and login user', async () => {
-      const manager = { Story_id: 'MANA-001', comp_story_id: 'COMP-001' } as any;
+    it('should soft-delete manager, user, and user profile via transaction', async () => {
+      const manager = { id: 1, user_id: 30, story_id: 'MANA-001', comp_id: 1 } as any;
       mockManagerRepo.findOne.mockResolvedValueOnce(manager);
-      mockUserProfileService.deleteUserProfile.mockResolvedValueOnce({});
-      mockUserRepo.findOne.mockResolvedValueOnce({ id: 5 });
-      mockUserRepo.remove.mockResolvedValueOnce({});
-      mockManagerRepo.remove.mockResolvedValueOnce({});
 
-      const result = await service.removeByStoryId('MANA-001', jwtUser);
+      const result = await service.removeById(1, jwtUser);
       expect(result.message).toBe('Manager deleted successfully');
-      expect(mockManagerRepo.remove).toHaveBeenCalledWith(manager);
-      expect(mockUserRepo.remove).toHaveBeenCalled();
+      expect(mockDataSource.transaction).toHaveBeenCalled();
+      expect(mockEntityManager.update).toHaveBeenCalledTimes(3);
     });
 
-    it('should continue deletion even if user profile deletion fails', async () => {
-      const manager = { Story_id: 'MANA-001', comp_story_id: 'COMP-001' } as any;
+    it('should soft-delete with deleted_at timestamp and status=false', async () => {
+      const manager = { id: 1, user_id: 30, story_id: 'MANA-001', comp_id: 1 } as any;
       mockManagerRepo.findOne.mockResolvedValueOnce(manager);
-      mockUserProfileService.deleteUserProfile.mockRejectedValueOnce(new Error('Not found'));
-      mockUserRepo.findOne.mockResolvedValueOnce({ id: 5 });
-      mockUserRepo.remove.mockResolvedValueOnce({});
-      mockManagerRepo.remove.mockResolvedValueOnce({});
+      await service.removeById(1, jwtUser);
 
-      const result = await service.removeByStoryId('MANA-001', jwtUser);
-      expect(result.message).toBe('Manager deleted successfully');
-    });
-
-    it('should not call userRepo.remove if no login record exists', async () => {
-      const manager = { Story_id: 'MANA-001', comp_story_id: 'COMP-001' } as any;
-      mockManagerRepo.findOne.mockResolvedValueOnce(manager);
-      mockUserProfileService.deleteUserProfile.mockResolvedValueOnce({});
-      mockUserRepo.findOne.mockResolvedValueOnce(null); // no login record
-      mockManagerRepo.remove.mockResolvedValueOnce({});
-
-      await service.removeByStoryId('MANA-001', jwtUser);
-      expect(mockUserRepo.remove).not.toHaveBeenCalled();
+      expect(mockEntityManager.update).toHaveBeenCalledWith(
+        Manager,
+        { id: 1 },
+        expect.objectContaining({ deleted_at: expect.any(Date), status: false }),
+      );
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // ACTIVATE / DEACTIVATE
-  // ═══════════════════════════════════════════════════════════════
   describe('companyActivateDeactivate', () => {
     it('should throw ForbiddenException for non-admin', async () => {
-      await expect(
-        service.companyActivateDeactivate('MANA-001', nonAdminUser),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.companyActivateDeactivate(1, nonAdminUser)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should throw NotFoundException when user not found', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce(null);
-      await expect(
-        service.companyActivateDeactivate('BAD-ID', jwtUser),
-      ).rejects.toThrow(NotFoundException);
+    it('should throw NotFoundException when manager not found', async () => {
+      mockManagerRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.companyActivateDeactivate(999, jwtUser)).rejects.toThrow(NotFoundException);
     });
 
-    it('should deactivate an active manager', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce({ Story_id: 'MANA-001', isActive: true });
-      mockUserRepo.update.mockResolvedValueOnce({});
+    it('should deactivate an active manager (status true → false)', async () => {
+      const manager = { id: 1, user_id: 30, status: true, comp_id: 1 } as any;
+      mockManagerRepo.findOne.mockResolvedValueOnce(manager);
 
-      const result = await service.companyActivateDeactivate('MANA-001', jwtUser);
+      const result = await service.companyActivateDeactivate(1, jwtUser);
       expect(result.status).toBe(false);
       expect(result.message).toContain('deactivated');
+      expect(mockEntityManager.update).toHaveBeenCalledWith(Manager, { id: 1 }, { status: false });
+      expect(mockEntityManager.update).toHaveBeenCalledWith(User, { id: 30 }, { status: false });
     });
 
-    it('should activate a deactivated manager', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce({ Story_id: 'MANA-001', isActive: false });
-      mockUserRepo.update.mockResolvedValueOnce({});
+    it('should activate an inactive manager (status false → true)', async () => {
+      const manager = { id: 1, user_id: 30, status: false, comp_id: 1 } as any;
+      mockManagerRepo.findOne.mockResolvedValueOnce(manager);
 
-      const result = await service.companyActivateDeactivate('MANA-001', jwtUser);
+      const result = await service.companyActivateDeactivate(1, jwtUser);
       expect(result.status).toBe(true);
       expect(result.message).toContain('activated');
-    });
-
-    it('should call userRepo.update with the toggled status', async () => {
-      mockUserRepo.findOne.mockResolvedValueOnce({ Story_id: 'MANA-001', isActive: true });
-      mockUserRepo.update.mockResolvedValueOnce({});
-
-      await service.companyActivateDeactivate('MANA-001', jwtUser);
-      expect(mockUserRepo.update).toHaveBeenCalledWith(
-        { Story_id: 'MANA-001' },
-        { isActive: false },
-      );
     });
   });
 });

@@ -2,7 +2,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UserProfileService } from './user-profile.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { UserProfile } from '../../entity/user-profile.entity';
-import { DataSource } from 'typeorm';
 import { NotFoundException } from '@nestjs/common';
 
 describe('UserProfileService', () => {
@@ -14,27 +13,18 @@ describe('UserProfileService', () => {
     create: jest.fn(),
     save: jest.fn(),
     remove: jest.fn(),
+    softRemove: jest.fn(),
     count: jest.fn(),
-  };
-
-  const mockQueryRunner = {
-    connect: jest.fn(),
-    release: jest.fn(),
-    query: jest.fn(),
-  };
-
-  const mockDataSource = {
-    createQueryRunner: jest.fn().mockReturnValue(mockQueryRunner),
+    createQueryBuilder: jest.fn(),
   };
 
   const sampleProfile: Partial<UserProfile> = {
     id: 1,
-    Story_id: 'COMP-001',
+    user_id: 10,
+    comp_id: 5,
     name: 'John Admin',
     email: 'admin@company.com',
     phone: '+1234567890',
-    Comp_Story_id: null,
-    role: 2,
   };
 
   beforeEach(async () => {
@@ -42,7 +32,6 @@ describe('UserProfileService', () => {
       providers: [
         UserProfileService,
         { provide: getRepositoryToken(UserProfile), useValue: mockProfileRepo },
-        { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
 
@@ -54,17 +43,14 @@ describe('UserProfileService', () => {
     expect(service).toBeDefined();
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // CREATE USER PROFILE
-  // ═══════════════════════════════════════════════════════════════
   describe('createUserProfile', () => {
     const createData = {
-      Story_id: 'COMP-001',
+      user_id: 10,
+      comp_id: 5,
       name: 'John Admin',
       email: 'admin@company.com',
       phone: '+1234567890',
-      Comp_Story_id: null,
-      role: 2,
     };
 
     it('should create and return a new user profile', async () => {
@@ -73,27 +59,31 @@ describe('UserProfileService', () => {
 
       const result = await service.createUserProfile(createData);
 
-      expect(mockProfileRepo.create).toHaveBeenCalledWith(createData);
-      expect(mockProfileRepo.save).toHaveBeenCalledWith(sampleProfile);
+      expect(mockProfileRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: createData.user_id,
+          comp_id: createData.comp_id,
+          name: createData.name,
+          email: createData.email,
+          phone: createData.phone,
+        }),
+      );
+      expect(mockProfileRepo.save).toHaveBeenCalled();
       expect(result).toEqual(sampleProfile);
     });
 
-    it('should create a manager profile with Comp_Story_id', async () => {
-      const managerData = {
-        Story_id: 'MANA-001',
-        name: 'Jane Manager',
-        email: 'manager@company.com',
-        Comp_Story_id: 'COMP-001',
-        role: 3,
-      };
-      const managerProfile = { ...managerData, id: 2 };
-      mockProfileRepo.create.mockReturnValueOnce(managerProfile);
-      mockProfileRepo.save.mockResolvedValueOnce(managerProfile);
+    it('should default comp_id to null when not provided', async () => {
+      const noCompData = { user_id: 11, name: 'No Comp' };
+      const created = { id: 2, user_id: 11, comp_id: null, name: 'No Comp', email: null, phone: null };
+      mockProfileRepo.create.mockReturnValueOnce(created);
+      mockProfileRepo.save.mockResolvedValueOnce(created);
 
-      const result = await service.createUserProfile(managerData);
+      const result = await service.createUserProfile(noCompData);
 
-      expect(result.Comp_Story_id).toBe('COMP-001');
-      expect(result.role).toBe(3);
+      expect(mockProfileRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ comp_id: null }),
+      );
+      expect(result.comp_id).toBeNull();
     });
 
     it('should propagate errors thrown by the repository', async () => {
@@ -104,19 +94,14 @@ describe('UserProfileService', () => {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // UPDATE USER PROFILE
-  // ═══════════════════════════════════════════════════════════════
   describe('updateUserProfile', () => {
     it('should update and return the profile', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce({ ...sampleProfile });
       const updated = { ...sampleProfile, name: 'John Updated', email: 'new@mail.com' };
       mockProfileRepo.save.mockResolvedValueOnce(updated);
 
-      const result = await service.updateUserProfile('COMP-001', {
-        name: 'John Updated',
-        email: 'new@mail.com',
-      });
+      const result = await service.updateUserProfile(10, { name: 'John Updated', email: 'new@mail.com' });
 
       expect(result.name).toBe('John Updated');
       expect(result.email).toBe('new@mail.com');
@@ -125,78 +110,99 @@ describe('UserProfileService', () => {
     it('should throw NotFoundException when profile does not exist', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce(null);
 
-      await expect(
-        service.updateUserProfile('NONEXISTENT', { name: 'X' }),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.updateUserProfile(999, { name: 'X' })).rejects.toThrow(NotFoundException);
     });
 
-    it('should perform partial updates (only provided fields change)', async () => {
+    it('should perform partial updates — only provided fields change', async () => {
       const existing = { ...sampleProfile };
       mockProfileRepo.findOne.mockResolvedValueOnce(existing);
-      mockProfileRepo.save.mockImplementationOnce((profile) =>
-        Promise.resolve(profile),
-      );
+      mockProfileRepo.save.mockImplementationOnce((profile) => Promise.resolve(profile));
 
-      const result = await service.updateUserProfile('COMP-001', { phone: '0000' });
+      const result = await service.updateUserProfile(10, { phone: '0000' });
 
       expect(result.phone).toBe('0000');
-      expect(result.name).toBe(sampleProfile.name); // unchanged
+      expect(result.name).toBe(sampleProfile.name); 
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
-  // DELETE USER PROFILE
-  // ═══════════════════════════════════════════════════════════════
-  describe('deleteUserProfile', () => {
-    it('should delete the profile when found', async () => {
+  // SOFT DELETE USER PROFILE
+  describe('softDeleteUserProfile', () => {
+    it('should soft-remove the profile when found', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce({ ...sampleProfile });
-      mockProfileRepo.remove.mockResolvedValueOnce({});
+      mockProfileRepo.softRemove.mockResolvedValueOnce({});
 
-      await expect(
-        service.deleteUserProfile('COMP-001'),
-      ).resolves.not.toThrow();
-
-      expect(mockProfileRepo.remove).toHaveBeenCalledWith(
-        expect.objectContaining({ Story_id: 'COMP-001' }),
-      );
+      await expect(service.softDeleteUserProfile(10)).resolves.not.toThrow();
+      expect(mockProfileRepo.softRemove).toHaveBeenCalled();
     });
 
     it('should throw NotFoundException when profile does not exist', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce(null);
 
-      await expect(
-        service.deleteUserProfile('NONEXISTENT'),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.softDeleteUserProfile(999)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
-  // FIND BY STORY ID
-  // ═══════════════════════════════════════════════════════════════
-  describe('findByStoryId', () => {
+  // RESTORE USER PROFILE
+  describe('restoreUserProfile', () => {
+    it('should call restore query builder with correct user_id', async () => {
+      const mockQb = {
+        restore: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({}),
+      };
+      mockProfileRepo.createQueryBuilder.mockReturnValueOnce(mockQb);
+
+      await service.restoreUserProfile(10);
+
+      expect(mockQb.restore).toHaveBeenCalled();
+      expect(mockQb.where).toHaveBeenCalledWith('user_id = :user_id', { user_id: 10 });
+      expect(mockQb.execute).toHaveBeenCalled();
+    });
+  });
+
+  // HARD DELETE USER PROFILE
+  describe('deleteUserProfile', () => {
+    it('should delete the profile when found', async () => {
+      mockProfileRepo.findOne.mockResolvedValueOnce({ ...sampleProfile });
+      mockProfileRepo.remove.mockResolvedValueOnce({});
+
+      await expect(service.deleteUserProfile(10)).resolves.not.toThrow();
+      expect(mockProfileRepo.remove).toHaveBeenCalledWith(expect.objectContaining({ user_id: 10 }));
+    });
+
+    it('should throw NotFoundException when profile does not exist', async () => {
+      mockProfileRepo.findOne.mockResolvedValueOnce(null);
+
+      await expect(service.deleteUserProfile(999)).rejects.toThrow(NotFoundException);
+    });
+
+    it('should propagate unexpected errors from repository', async () => {
+      mockProfileRepo.findOne.mockResolvedValueOnce({ ...sampleProfile });
+      mockProfileRepo.remove.mockRejectedValueOnce(new Error('Unexpected DB error'));
+
+      await expect(service.deleteUserProfile(10)).rejects.toThrow('Unexpected DB error');
+    });
+  });
+
+  // FIND BY USER ID
+  describe('findByUserId', () => {
     it('should return the profile when found', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce(sampleProfile);
 
-      const result = await service.findByStoryId('COMP-001');
+      const result = await service.findByUserId(10);
 
       expect(result).toEqual(sampleProfile);
-      expect(mockProfileRepo.findOne).toHaveBeenCalledWith({
-        where: { Story_id: 'COMP-001' },
-      });
+      expect(mockProfileRepo.findOne).toHaveBeenCalledWith({ where: { user_id: 10 } });
     });
 
     it('should throw NotFoundException when profile not found', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce(null);
 
-      await expect(service.findByStoryId('NONEXISTENT')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(service.findByUserId(999)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // FIND BY EMAIL
-  // ═══════════════════════════════════════════════════════════════
   describe('findByEmail', () => {
     it('should return the profile when email exists', async () => {
       mockProfileRepo.findOne.mockResolvedValueOnce(sampleProfile);
@@ -204,6 +210,9 @@ describe('UserProfileService', () => {
       const result = await service.findByEmail('admin@company.com');
 
       expect(result).toEqual(sampleProfile);
+      expect(mockProfileRepo.findOne).toHaveBeenCalledWith({
+        where: { email: 'admin@company.com' },
+      });
     });
 
     it('should return null when email not found', async () => {
@@ -215,13 +224,11 @@ describe('UserProfileService', () => {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // FIND ALL
-  // ═══════════════════════════════════════════════════════════════
   describe('findAll', () => {
     const profiles = [
       sampleProfile,
-      { ...sampleProfile, id: 2, Story_id: 'MANA-001', role: 3, Comp_Story_id: 'COMP-001' },
+      { id: 2, user_id: 20, comp_id: 5, name: 'Jane Manager', email: 'manager@company.com', phone: null },
     ];
 
     it('should return all profiles when no filters provided', async () => {
@@ -233,214 +240,39 @@ describe('UserProfileService', () => {
       expect(mockProfileRepo.find).toHaveBeenCalledWith({ where: {} });
     });
 
-    it('should filter by role', async () => {
+    it('should filter by comp_id', async () => {
       mockProfileRepo.find.mockResolvedValueOnce([profiles[1]]);
 
-      const result = await service.findAll({ role: 3 });
+      const result = await service.findAll({ comp_id: 5 });
 
       expect(result).toHaveLength(1);
-      expect(mockProfileRepo.find).toHaveBeenCalledWith({
-        where: { role: 3 },
-      });
-    });
-
-    it('should filter by Comp_Story_id', async () => {
-      mockProfileRepo.find.mockResolvedValueOnce([profiles[1]]);
-
-      await service.findAll({ Comp_Story_id: 'COMP-001' });
-
-      expect(mockProfileRepo.find).toHaveBeenCalledWith({
-        where: { Comp_Story_id: 'COMP-001' },
-      });
-    });
-
-    it('should filter by both role and Comp_Story_id', async () => {
-      mockProfileRepo.find.mockResolvedValueOnce([]);
-
-      await service.findAll({ role: 4, Comp_Story_id: 'COMP-001' });
-
-      expect(mockProfileRepo.find).toHaveBeenCalledWith({
-        where: { role: 4, Comp_Story_id: 'COMP-001' },
-      });
+      expect(mockProfileRepo.find).toHaveBeenCalledWith({ where: { comp_id: 5 } });
     });
 
     it('should return empty array when no profiles match filters', async () => {
       mockProfileRepo.find.mockResolvedValueOnce([]);
 
-      const result = await service.findAll({ role: 99 });
+      const result = await service.findAll({ comp_id: 999 });
 
       expect(result).toEqual([]);
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
-  // SYNC FROM COMPANY
-  // ═══════════════════════════════════════════════════════════════
-  describe('syncFromCompany', () => {
-    const companyRow = {
-      Story_id: 'COMP-001',
-      name: 'John Admin',
-      email: 'admin@company.com',
-      phone: '+1234567890',
-      Comp_Story_id: null,
-      role: 2,
-    };
-
-    it('should create new profile when none exists', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([companyRow]);
-      mockProfileRepo.findOne.mockResolvedValueOnce(null); // no existing profile
-      const created = { ...companyRow, id: 1 };
-      mockProfileRepo.create.mockReturnValueOnce(created);
-      mockProfileRepo.save.mockResolvedValueOnce(created);
-
-      const result = await service.syncFromCompany('COMP-001');
-
-      expect(mockProfileRepo.create).toHaveBeenCalled();
-      expect(result.name).toBe('John Admin');
-    });
-
-    it('should update existing profile when one already exists', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([
-        { ...companyRow, name: 'John Updated' },
-      ]);
-      const existing = { ...sampleProfile };
-      mockProfileRepo.findOne.mockResolvedValueOnce(existing);
-      mockProfileRepo.save.mockResolvedValueOnce({ ...existing, name: 'John Updated' });
-
-      const result = await service.syncFromCompany('COMP-001');
-
-      expect(mockProfileRepo.create).not.toHaveBeenCalled();
-      expect(result.name).toBe('John Updated');
-    });
-
-    it('should throw NotFoundException when company not found in DB', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([]);
-
-      await expect(service.syncFromCompany('NONEXISTENT')).rejects.toThrow(
-        NotFoundException,
-      );
-    });
-
-    it('should always release the query runner', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([]);
-
-      await service.syncFromCompany('NONEXISTENT').catch(() => {});
-
-      expect(mockQueryRunner.release).toHaveBeenCalled();
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════
-  // SYNC FROM MANAGER
-  // ═══════════════════════════════════════════════════════════════
-  describe('syncFromManager', () => {
-    const managerRow = {
-      Story_id: 'MANA-001',
-      name: 'Jane Manager',
-      email: 'manager@company.com',
-      phone: null,
-      Comp_Story_id: 'COMP-001',
-      role: 3,
-    };
-
-    it('should create new profile when none exists', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([managerRow]);
-      mockProfileRepo.findOne.mockResolvedValueOnce(null);
-      const created = { ...managerRow, id: 2 };
-      mockProfileRepo.create.mockReturnValueOnce(created);
-      mockProfileRepo.save.mockResolvedValueOnce(created);
-
-      const result = await service.syncFromManager('MANA-001', 'COMP-001');
-
-      expect(result.Story_id).toBe('MANA-001');
-    });
-
-    it('should update existing profile', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([{ ...managerRow, name: 'Jane Updated' }]);
-      const existing = { ...managerRow, id: 2 } as any;
-      mockProfileRepo.findOne.mockResolvedValueOnce(existing);
-      mockProfileRepo.save.mockResolvedValueOnce({ ...existing, name: 'Jane Updated' });
-
-      const result = await service.syncFromManager('MANA-001', 'COMP-001');
-
-      expect(result.name).toBe('Jane Updated');
-    });
-
-    it('should throw NotFoundException when manager not found', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([]);
-
-      await expect(
-        service.syncFromManager('MANA-999', 'COMP-001'),
-      ).rejects.toThrow(NotFoundException);
-    });
-
-    it('should always release the query runner', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([]);
-
-      await service.syncFromManager('MANA-999', 'COMP-001').catch(() => {});
-
-      expect(mockQueryRunner.release).toHaveBeenCalled();
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════
-  // SYNC FROM SUPERVISOR
-  // ═══════════════════════════════════════════════════════════════
-  describe('syncFromSupervisor', () => {
-    const supervisorRow = {
-      Story_id: 'SUP-001',
-      name: 'Bob Supervisor',
-      email: 'sup@company.com',
-      phone: null,
-      Comp_Story_id: 'COMP-001',
-      role: 4,
-    };
-
-    it('should create new profile when none exists', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([supervisorRow]);
-      mockProfileRepo.findOne.mockResolvedValueOnce(null);
-      const created = { ...supervisorRow, id: 3 };
-      mockProfileRepo.create.mockReturnValueOnce(created);
-      mockProfileRepo.save.mockResolvedValueOnce(created);
-
-      const result = await service.syncFromSupervisor('SUP-001', 'COMP-001');
-
-      expect(result.role).toBe(4);
-    });
-
-    it('should throw NotFoundException when supervisor not found', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([]);
-
-      await expect(
-        service.syncFromSupervisor('SUP-999', 'COMP-001'),
-      ).rejects.toThrow(NotFoundException);
-    });
-
-    it('should always release the query runner', async () => {
-      mockQueryRunner.query.mockResolvedValueOnce([]);
-
-      await service.syncFromSupervisor('SUP-999', 'COMP-001').catch(() => {});
-
-      expect(mockQueryRunner.release).toHaveBeenCalled();
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════
   // EXISTS
-  // ═══════════════════════════════════════════════════════════════
   describe('exists', () => {
     it('should return true when profile exists', async () => {
       mockProfileRepo.count.mockResolvedValueOnce(1);
 
-      const result = await service.exists('COMP-001');
+      const result = await service.exists(10);
 
       expect(result).toBe(true);
+      expect(mockProfileRepo.count).toHaveBeenCalledWith({ where: { user_id: 10 } });
     });
 
     it('should return false when profile does not exist', async () => {
       mockProfileRepo.count.mockResolvedValueOnce(0);
 
-      const result = await service.exists('NONEXISTENT');
+      const result = await service.exists(999);
 
       expect(result).toBe(false);
     });

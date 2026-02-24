@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Req,
@@ -23,23 +24,7 @@ export class CompanyController {
   createCompany(@Body() dto: CreateCompanyDto, @Req() req) {
     return this.companyService.create(dto, req.user);
   }
-  @UseGuards(JwtAuthGuard)
-  @Patch('update/:story_id')
-  updateCompany(
-    @Param('story_id') story_id: string,
-    @Body() dto: Partial<CreateCompanyDto>,
-    @Req() req,
-  ) {
-    return this.companyService.updateCompany(story_id, dto, req.user);
-  }
-  @UseGuards(JwtAuthGuard)
-  @Delete('delete/:story_id')
-  deleteCompany(@Param('story_id') story_id: string, @Req() req) {
-    return this.companyService.deleteCompany(story_id, req.user);
-  }
 
-  // VIEW ALL COMPANIES
-  // ===================================================
   @UseGuards(JwtAuthGuard)
   @Get('all')
   getAllCompanies(@Req() req) {
@@ -47,24 +32,46 @@ export class CompanyController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('password/reset/:story_id')
+  @Get('deleted')
+  getDeletedCompanies(@Req() req) {
+    return this.companyService.getDeletedCompanies(req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get(':id')
+  getOneCompany(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    return this.companyService.getCompanyById(id, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id')
+  updateCompany(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: Partial<CreateCompanyDto>,
+    @Req() req,
+  ) {
+    return this.companyService.updateCompany(id, dto, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete(':id')
+  deleteCompany(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    return this.companyService.deleteCompany(id, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/password-reset')
   companyPasswordReset(
-    @Param('story_id') story_id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: PasswordResetDto,
     @Req() req,
   ) {
-    return this.companyService.companyPasswordReset(story_id, dto, req.user);
+    return this.companyService.companyPasswordReset(id, dto, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('status/:story_id')
-  companyACtivateDeactivate(@Param('story_id') story_id: string, @Req() req) {
-    return this.companyService.companyActivateDeactivate(story_id, req.user);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('get/:story_id')
-  getOneCompany(@Param('story_id') story_id: string, @Req() req) {
-    return this.companyService.getCompanyByStoryId(story_id, req.user);
+  @Post(':id/status')
+  companyActivateDeactivate(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    return this.companyService.companyActivateDeactivate(id, req.user);
   }
 }

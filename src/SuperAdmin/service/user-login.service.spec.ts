@@ -54,9 +54,7 @@ describe('UserLoginService', () => {
     expect(service).toBeDefined();
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // VALIDATE USER
-  // ═══════════════════════════════════════════════════════════════
   describe('validateUser', () => {
     it('should throw BadRequestException if password format invalid', async () => {
       await expect(
@@ -77,7 +75,7 @@ describe('UserLoginService', () => {
     });
 
     it('should throw ForbiddenException if user is inactive', async () => {
-      userRepo.findOne.mockResolvedValue({ isActive: false });
+      userRepo.findOne.mockResolvedValue({ status: false });
 
       await expect(
         service.validateUser('a@mail.com', 'ValidPass1', { headers: {} } as any),
@@ -87,9 +85,9 @@ describe('UserLoginService', () => {
     it('should throw ForbiddenException if account is locked', async () => {
       const future = new Date(Date.now() + 60000);
       userRepo.findOne.mockResolvedValue({
-        lockUntil: future,
-        failedAttempts: 0,
-        isActive: true,
+        lock_until: future,
+        failed_attempts: 0,
+        status: true,
       });
 
       await expect(
@@ -98,7 +96,7 @@ describe('UserLoginService', () => {
     });
 
     it('should return null and record failed attempt on wrong password', async () => {
-      const user = { password: 'hash', failedAttempts: 0, isActive: true };
+      const user = { password: 'hash', failed_attempts: 0, status: true };
       userRepo.findOne.mockResolvedValue(user);
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
@@ -113,7 +111,7 @@ describe('UserLoginService', () => {
     });
 
     it('should throw ForbiddenException if supervisor (role 4) logs in from desktop browser', async () => {
-      const user = { password: 'hash', failedAttempts: 0, isActive: true, role: 4 };
+      const user = { password: 'hash', failed_attempts: 0, status: true, role: 4 };
       userRepo.findOne.mockResolvedValue(user);
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
 
@@ -129,11 +127,11 @@ describe('UserLoginService', () => {
     it('should allow supervisor (role 4) to login from mobile', async () => {
       const user = {
         password: 'hash',
-        failedAttempts: 0,
-        isActive: true,
+        failed_attempts: 0,
+        status: true,
         role: 4,
-        Story_id: 'SUP-001',
-        Comp_Story_id: 'COMP-001',
+        story_id: 'SUP-001',
+        comp_id: 1,
       };
       userRepo.findOne.mockResolvedValue(user);
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
@@ -150,11 +148,11 @@ describe('UserLoginService', () => {
     it('should return user and reset failed attempts when credentials are valid', async () => {
       const user = {
         password: 'hash',
-        failedAttempts: 2,
-        isActive: true,
+        failed_attempts: 2,
+        status: true,
         role: 2,
-        Story_id: 'COMP-001',
-        Comp_Story_id: null,
+        story_id: 'COMP-001',
+        comp_id: null,
       };
       userRepo.findOne.mockResolvedValue(user);
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
@@ -166,25 +164,23 @@ describe('UserLoginService', () => {
       );
 
       expect(result).toBe(user);
-      expect(userRepo.save).toHaveBeenCalled(); // resets failedAttempts
+      expect(userRepo.save).toHaveBeenCalled();
     });
 
     it('should lock account after 5 failed attempts', async () => {
-      const user = { password: 'hash', failedAttempts: 4, isActive: true };
+      const user = { password: 'hash', failed_attempts: 4, status: true };
       userRepo.findOne.mockResolvedValue(user);
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
       await service.validateUser('a@mail.com', 'ValidPass1', { headers: {} } as any);
 
       expect(userRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ failedAttempts: 5 }),
+        expect.objectContaining({ failed_attempts: 5 }),
       );
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // GENERATE ACCESS TOKEN
-  // ═══════════════════════════════════════════════════════════════
   describe('generateAccessToken', () => {
     it('should sign JWT with correct payload including role_name', () => {
       jwtService.sign.mockReturnValue('access123');
@@ -193,8 +189,8 @@ describe('UserLoginService', () => {
         id: 1,
         email: 'admin@company.com',
         role: 2,
-        Story_id: 'COMP-001',
-        Comp_Story_id: null,
+        story_id: 'COMP-001',
+        comp_id: null,
       } as any;
 
       const token = service.generateAccessToken(user);
@@ -205,8 +201,9 @@ describe('UserLoginService', () => {
           sub: 1,
           email: 'admin@company.com',
           role: 2,
-          role_name: expect.any(String), // 'Company Admin'
-          Story_id: 'COMP-001',
+          role_name: expect.any(String),
+          story_id: 'COMP-001',
+          comp_id: null,
         }),
       );
     });
@@ -222,16 +219,20 @@ describe('UserLoginService', () => {
       ];
 
       for (const { role, expected } of roleMap) {
-        service.generateAccessToken({ id: 1, email: 'x@x.com', role, Story_id: 'X', Comp_Story_id: null } as any);
+        service.generateAccessToken({
+          id: 1,
+          email: 'x@x.com',
+          role,
+          story_id: 'X',
+          comp_id: null,
+        } as any);
         const callArg = jwtService.sign.mock.calls.at(-1)[0];
         expect(callArg.role_name).toBe(expected);
       }
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // GENERATE REFRESH TOKEN
-  // ═══════════════════════════════════════════════════════════════
   describe('generateRefreshToken', () => {
     it('should sign refresh token and store hashed version in DB', async () => {
       jwtService.sign.mockReturnValue('refresh123');
@@ -241,14 +242,12 @@ describe('UserLoginService', () => {
 
       expect(token).toBe('refresh123');
       expect(userRepo.update).toHaveBeenCalledWith(1, {
-        refreshToken: 'hashedRefresh',
+        refresh_token: 'hashedRefresh',
       });
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // LOGIN
-  // ═══════════════════════════════════════════════════════════════
   describe('login', () => {
     it('should return accessToken and refreshToken', async () => {
       jest.spyOn(service, 'generateAccessToken').mockReturnValue('access');
@@ -260,9 +259,7 @@ describe('UserLoginService', () => {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // REFRESH TOKEN
-  // ═══════════════════════════════════════════════════════════════
   describe('refreshToken', () => {
     it('should throw UnauthorizedException if user not found', async () => {
       userRepo.findOne.mockResolvedValue(null);
@@ -273,7 +270,7 @@ describe('UserLoginService', () => {
     });
 
     it('should throw UnauthorizedException if refresh token is invalid', async () => {
-      userRepo.findOne.mockResolvedValue({ refreshToken: 'hash' });
+      userRepo.findOne.mockResolvedValue({ refresh_token: 'hash' });
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
       await expect(service.refreshToken(1, 'wrong')).rejects.toThrow(
@@ -282,7 +279,7 @@ describe('UserLoginService', () => {
     });
 
     it('should return new tokens when refresh token is valid', async () => {
-      const user = { id: 1, refreshToken: 'hash' };
+      const user = { id: 1, refresh_token: 'hash' };
       userRepo.findOne.mockResolvedValue(user);
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
 
@@ -297,21 +294,17 @@ describe('UserLoginService', () => {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // LOGOUT
-  // ═══════════════════════════════════════════════════════════════
   describe('logout', () => {
     it('should clear the refresh token in DB', async () => {
       const result = await service.logout(1);
 
-      expect(userRepo.update).toHaveBeenCalledWith(1, { refreshToken: null });
+      expect(userRepo.update).toHaveBeenCalledWith(1, { refresh_token: null });
       expect(result.message).toContain('Logged out');
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // DECODE TOKEN
-  // ═══════════════════════════════════════════════════════════════
   describe('decodeToken', () => {
     it('should return decoded payload', () => {
       jwtService.decode.mockReturnValue({ sub: 1 });

@@ -3,22 +3,29 @@ import {
   Column,
   PrimaryGeneratedColumn,
   CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { User } from './user.entity';
 
-@Entity()
+@Entity('password_reset_token')
 export class PasswordResetToken {
-  @PrimaryGeneratedColumn()
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id: number;
 
-  @Column()
-  Story_id: string;
+  @Column({ type: 'bigint', name: 'user_id' })
+  user_id: number;
 
-  @Column()
-  hashedToken: string;
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
-  @Column()
-  expiresAt: Date;
+  @Column({ type: 'varchar', length: 255, name: 'hashed_token' })
+  hashed_token: string;
 
-  @CreateDateColumn()
-  createdAt: Date;
+  @Column({ type: 'datetime', name: 'expires_at' })
+  expires_at: Date;
+
+  @CreateDateColumn({ type: 'datetime', name: 'created_at' })
+  created_at: Date;
 }

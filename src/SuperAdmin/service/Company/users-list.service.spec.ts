@@ -1,103 +1,51 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersListService } from './users-list.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { User } from '../../entity/user.entity';
 import { Manager } from '../../entity/manager.entity';
 import { Supervisor } from '../../entity/supervisor.entity';
-import { DataSource } from 'typeorm';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
-import { GetUsersListDto, UserTypeFilter, StatusFilter } from '../../dto/login-user/get-users-list.dto';
+import { DataSource, Brackets } from 'typeorm';
 
 describe('UsersListService', () => {
   let service: UsersListService;
-  let userRepo: any;
-  let dataSource: any;
 
-  const mockJwtUser = {
-    userId: 2,
-    email: 'companyadmin@example.com',
-    role: 2,
-    role_name: 'Company Admin',
-    story_id: 'COMP-001',
-    Comp_Story_id: null,
+  function mockQb(items: any[] = [], total = 0) {
+    const qb: any = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue(items),
+      getManyAndCount: jest.fn().mockResolvedValue([items, total]),
+    };
+    return qb;
+  }
+
+  const mockUserRepo = {
+    findOne: jest.fn(),
+    update: jest.fn(),
+    createQueryBuilder: jest.fn(),
   };
 
-  const mockManager = {
-    id: 3,
-    Story_id: 'MANA-001',
-    email: 'manager@example.com',
-    role: 3,
-    isActive: true,
-    Comp_Story_id: 'COMP-001',
-    createdAt: new Date('2025-01-01'),
-    updatedAt: new Date('2025-01-01'),
+  const mockManagerRepo = {
+    findOne: jest.fn(),
+    createQueryBuilder: jest.fn(),
   };
 
-  const mockSupervisor = {
-    id: 4,
-    Story_id: 'SUP-001',
-    email: 'supervisor@example.com',
-    role: 4,
-    isActive: true,
-    Comp_Story_id: 'COMP-001',
-    createdAt: new Date('2025-01-02'),
-    updatedAt: new Date('2025-01-02'),
+  const mockSupervisorRepo = {
+    findOne: jest.fn(),
+    createQueryBuilder: jest.fn(),
   };
 
-  const mockArchivedManager = {
-    id: 5,
-    Story_id: 'MANA-002',
-    email: 'archived@example.com',
-    role: 3,
-    isActive: false,
-    Comp_Story_id: 'COMP-001',
-    createdAt: new Date('2025-01-03'),
-    updatedAt: new Date('2025-01-03'),
-  };
+  const mockDataSource = {};
 
-  const mockQueryBuilder = {
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    orWhere: jest.fn().mockReturnThis(),
-    orderBy: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
-    take: jest.fn().mockReturnThis(),
-    getSql: jest.fn().mockReturnValue('SELECT * FROM user WHERE...'),
-    getParameters: jest.fn().mockReturnValue({}),
-    getManyAndCount: jest.fn(),
-    getMany: jest.fn(),
-  };
-
-  const mockQueryRunner = {
-    connect: jest.fn(),
-    release: jest.fn(),
-    hasTable: jest.fn(),
-    query: jest.fn(),
-  };
+  const jwtUser = { id: 10, email: 'admin@company.com', role: 2, comp_id: 5, story_id: 'COMP-001' };
+  const noCompJwtUser = { id: 1, email: 'super@admin.com', role: 1, comp_id: null, story_id: 'SUPER-001' };
 
   beforeEach(async () => {
-    const mockUserRepo = {
-      createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
-      findOne: jest.fn(),
-      update: jest.fn(),
-      save: jest.fn(),
-    };
-
-    const mockManagerRepo = {
-      findOne: jest.fn(),
-      createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
-    };
-
-    const mockSupervisorRepo = {
-      findOne: jest.fn(),
-      createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
-    };
-
-    const mockDataSource = {
-      createQueryRunner: jest.fn().mockReturnValue(mockQueryRunner),
-      query: jest.fn(),
-    };
-
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersListService,
@@ -109,9 +57,6 @@ describe('UsersListService', () => {
     }).compile();
 
     service = module.get<UsersListService>(UsersListService);
-    userRepo = module.get(getRepositoryToken(User));
-    dataSource = module.get(DataSource);
-
     jest.clearAllMocks();
   });
 
@@ -119,370 +64,232 @@ describe('UsersListService', () => {
     expect(service).toBeDefined();
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // GET USERS LIST
-  // ═══════════════════════════════════════════════════════════════
   describe('getUsersList', () => {
-    beforeEach(() => {
-      mockQueryRunner.hasTable.mockResolvedValue(true);
-      mockQueryRunner.query.mockResolvedValue([]);
-      dataSource.query.mockResolvedValue([]);
+    it('should throw ForbiddenException when comp_id is null (non-company user)', async () => {
+      await expect(service.getUsersList({} as any, noCompJwtUser as any)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should return active managers and supervisors', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.ALL,
-        status: StatusFilter.ACTIVE,
-        page: 1,
-        limit: 10,
-      };
+    it('should return users list scoped to the requesting company', async () => {
+      const users = [
+        { id: 1, email: 'mgr@co.com', role: 3, story_id: 'MANA-001', comp_id: 5, status: true, created_at: new Date(), updated_at: new Date() },
+      ];
+      const qb = mockQb(users, 1);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.findOne.mockResolvedValue({ first_name: 'John', last_name: 'Doe', email: 'mgr@co.com', phone: null, story_id: 'MANA-001', comp_id: 5 });
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([
-        [mockManager, mockSupervisor],
-        2,
-      ]);
-
-      dataSource.query
-        .mockResolvedValueOnce([
-          {
-            Story_id: 'MANA-001',
-            first_name: 'John',
-            last_name: 'Doe',
-            email: 'manager@example.com',
-            phone: '+1234567890',
-            comp_story_id: 'COMP-001',
-          },
-        ])
-        .mockResolvedValueOnce([
-          {
-            Story_id: 'SUP-001',
-            first_name: 'Jane',
-            last_name: 'Smith',
-            email: 'supervisor@example.com',
-            phone: '+0987654321',
-            comp_story_id: 'COMP-001',
-          },
-        ]);
-
-      const result = await service.getUsersList(filters, mockJwtUser);
-
-      expect(result.data).toHaveLength(2);
-      expect(result.data[0].roleType).toBe('Manager');
-      expect(result.data[1].roleType).toBe('Supervisor');
+      const result = await service.getUsersList({} as any, jwtUser as any);
+      expect(qb.where).toHaveBeenCalledWith('user.comp_id = :companyId', { companyId: 5 });
+      expect(result.data).toBeDefined();
     });
 
-    it('should filter only managers', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.MANAGERS,
-        status: StatusFilter.ACTIVE,
-        page: 1,
-        limit: 10,
-      };
+    it('should filter by type=managers (role 3)', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[mockManager], 1]);
-      dataSource.query.mockResolvedValue([
-        {
-          Story_id: 'MANA-001',
-          first_name: 'John',
-          last_name: 'Doe',
-          email: 'manager@example.com',
-          phone: '+1234567890',
-          comp_story_id: 'COMP-001',
-        },
-      ]);
-
-      const result = await service.getUsersList(filters, mockJwtUser);
-
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].roleType).toBe('Manager');
-      expect(result.data[0].storyId).toBe('MANA-001');
+      await service.getUsersList({ type: 'managers' } as any, jwtUser as any);
+      expect(qb.andWhere).toHaveBeenCalledWith('user.role = :role', { role: 3 });
     });
 
-    it('should filter only supervisors', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.SUPERVISORS,
-        status: StatusFilter.ACTIVE,
-        page: 1,
-        limit: 10,
-      };
+    it('should filter by type=supervisors (role 4)', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[mockSupervisor], 1]);
-      dataSource.query.mockResolvedValue([
-        {
-          Story_id: 'SUP-001',
-          first_name: 'Jane',
-          last_name: 'Smith',
-          email: 'supervisor@example.com',
-          phone: '+0987654321',
-          comp_story_id: 'COMP-001',
-        },
-      ]);
-
-      const result = await service.getUsersList(filters, mockJwtUser);
-
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].roleType).toBe('Supervisor');
-      expect(result.data[0].storyId).toBe('SUP-001');
+      await service.getUsersList({ type: 'supervisors' } as any, jwtUser as any);
+      expect(qb.andWhere).toHaveBeenCalledWith('user.role = :role', { role: 4 });
     });
 
-    it('should filter archived users', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.ALL,
-        status: StatusFilter.ARCHIVED,
-        page: 1,
-        limit: 10,
-      };
+    it('should filter both roles when no type specified', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[mockArchivedManager], 1]);
-      dataSource.query.mockResolvedValue([
-        {
-          Story_id: 'MANA-002',
-          first_name: 'Archived',
-          last_name: 'User',
-          email: 'archived@example.com',
-          phone: null,
-          comp_story_id: 'COMP-001',
-        },
-      ]);
-
-      const result = await service.getUsersList(filters, mockJwtUser);
-
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].isActive).toBe(false);
+      await service.getUsersList({} as any, jwtUser as any);
+      expect(qb.andWhere).toHaveBeenCalledWith('user.role IN (:...roles)', { roles: [3, 4] });
     });
 
-    it('should use story_id when Comp_Story_id is null (Company Admin)', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.ALL,
-        status: StatusFilter.ACTIVE,
-        page: 1,
-        limit: 10,
-      };
+    it('should filter by status=active', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[mockManager], 1]);
-      dataSource.query.mockResolvedValue([]);
-
-      await service.getUsersList(filters, mockJwtUser);
-
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith(
-        'user.Comp_Story_id = :companyStoryId',
-        { companyStoryId: 'COMP-001' },
-      );
+      await service.getUsersList({ status: 'active' } as any, jwtUser as any);
+      expect(qb.andWhere).toHaveBeenCalledWith('user.status = :status', { status: true });
     });
 
-    it('should use Comp_Story_id if available (Manager user)', async () => {
-      const managerJwtUser = {
-        userId: 3,
-        email: 'manager@example.com',
-        role: 3,
-        role_name: 'Manager',
-        story_id: 'MANA-001',
-        Comp_Story_id: 'COMP-001',
-      };
+    it('should filter by status=archived', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.ALL,
-        status: StatusFilter.ACTIVE,
-        page: 1,
-        limit: 10,
-      };
-
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
-
-      await service.getUsersList(filters, managerJwtUser);
-
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith(
-        'user.Comp_Story_id = :companyStoryId',
-        { companyStoryId: 'COMP-001' },
-      );
+      await service.getUsersList({ status: 'archived' } as any, jwtUser as any);
+      expect(qb.andWhere).toHaveBeenCalledWith('user.status = :status', { status: false });
     });
 
-    it('should handle empty results', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.ALL,
-        status: StatusFilter.ACTIVE,
-        page: 1,
-        limit: 10,
-      };
+    it('should apply pagination when page and limit are provided', async () => {
+      const users = [{ id: 1, email: 'mgr@co.com', role: 3, story_id: 'MANA-001', comp_id: 5, status: true, created_at: new Date(), updated_at: new Date() }];
+      const qb = mockQb(users, 10);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockManagerRepo.findOne.mockResolvedValue(null);
+      mockSupervisorRepo.findOne.mockResolvedValue(null);
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
-
-      const result = await service.getUsersList(filters, mockJwtUser);
-
-      expect(result.data).toEqual([]);
+      const result = await service.getUsersList({ page: 2, limit: 5 } as any, jwtUser as any);
+      expect(qb.skip).toHaveBeenCalledWith(5);
+      expect(qb.take).toHaveBeenCalledWith(5);
+      expect(result.pagination).toBeDefined();
+      expect(result.pagination!.total).toBe(10);
+      expect(result.pagination!.page).toBe(2);
+      expect(result.pagination!.limit).toBe(5);
     });
 
-    it('should handle search with no matching results', async () => {
-      const filters: GetUsersListDto = {
-        type: UserTypeFilter.ALL,
-        status: StatusFilter.ACTIVE,
-        search: 'nonexistent',
-        page: 1,
-        limit: 10,
-      };
+    it('should return all results without pagination when page/limit absent', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
+      const result = await service.getUsersList({} as any, jwtUser as any);
+      expect(qb.skip).not.toHaveBeenCalled();
+      expect(result.total).toBeDefined();
+    });
 
-      const result = await service.getUsersList(filters, mockJwtUser);
+    it('should sort by email when sortBy=email', async () => {
+      const qb = mockQb([], 0);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
 
-      expect(result.data).toEqual([]);
+      await service.getUsersList({ sortBy: 'email' } as any, jwtUser as any);
+      expect(qb.orderBy).toHaveBeenCalledWith('user.email', expect.any(String));
+    });
+
+    it('should enrich manager users with firstName, lastName, fullName, phone', async () => {
+      const user = { id: 1, email: 'mgr@co.com', role: 3, story_id: 'MANA-001', comp_id: 5, status: true, created_at: new Date(), updated_at: new Date() };
+      const qb = mockQb([user], 1);
+      mockUserRepo.createQueryBuilder.mockReturnValue(qb);
+      mockManagerRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockSupervisorRepo.createQueryBuilder.mockReturnValue(mockQb([]));
+      mockManagerRepo.findOne.mockResolvedValue({
+        first_name: 'John', last_name: 'Doe', email: 'mgr@co.com', phone: '123', story_id: 'MANA-001', comp_id: 5,
+      });
+
+      const result = await service.getUsersList({} as any, jwtUser as any);
+      const enriched = (result.data as any[])[0];
+      expect(enriched.firstName).toBe('John');
+      expect(enriched.lastName).toBe('Doe');
+      expect(enriched.fullName).toBe('John Doe');
+      expect(enriched.phone).toBe('123');
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // ARCHIVE USER
-  // ═══════════════════════════════════════════════════════════════
   describe('archiveUser', () => {
-    it('should archive a manager successfully', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockManager, isActive: true });
-      userRepo.update.mockResolvedValue({ affected: 1 });
-
-      const result = await service.archiveUser('MANA-001', mockJwtUser);
-
-      expect(userRepo.findOne).toHaveBeenCalledWith({
-        where: { Story_id: 'MANA-001', Comp_Story_id: 'COMP-001' },
-      });
-      expect(userRepo.update).toHaveBeenCalledWith(
-         { Story_id: 'MANA-001', Comp_Story_id: 'COMP-001' },
-        { isActive: false },
-      );
-      expect(result.message).toBe('Manager archived successfully');
-      expect(result.isActive).toBe(false);
-      expect(result.userType).toBe('Manager');
+    it('should throw ForbiddenException when comp_id is null', async () => {
+      await expect(service.archiveUser(1, noCompJwtUser as any)).rejects.toThrow(ForbiddenException);
     });
 
-    it('should archive a supervisor successfully', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockSupervisor, isActive: true });
-      userRepo.update.mockResolvedValue({ affected: 1 });
-
-      const result = await service.archiveUser('SUP-001', mockJwtUser);
-
-      expect(result.message).toBe('Supervisor archived successfully');
-      expect(result.userType).toBe('Supervisor');
+    it('should throw NotFoundException when user not found in the company', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.archiveUser(99, jwtUser as any)).rejects.toThrow(NotFoundException);
     });
 
-    it('should handle already archived user', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockManager, isActive: false });
+    it('should return alreadyArchived=true when user is already inactive', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 1, status: false, role: 3 });
 
-      const result = await service.archiveUser('MANA-001', mockJwtUser);
-
-      expect(userRepo.update).not.toHaveBeenCalled();
+      const result = await service.archiveUser(1, jwtUser as any);
       expect(result.alreadyArchived).toBe(true);
-      expect(result.isActive).toBe(false);
+      expect(result.status).toBe(false);
+      expect(mockUserRepo.update).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException when user not found', async () => {
-      userRepo.findOne.mockResolvedValue(null);
+    it('should archive an active user (set status=false)', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 1, status: true, role: 3 });
+      mockUserRepo.update.mockResolvedValueOnce({});
 
-      await expect(
-        service.archiveUser('MANA-999', mockJwtUser),
-      ).rejects.toThrow(NotFoundException);
+      const result = await service.archiveUser(1, jwtUser as any);
+      expect(mockUserRepo.update).toHaveBeenCalledWith({ id: 1, comp_id: 5 }, { status: false });
+      expect(result.status).toBe(false);
+      expect(result.message).toContain('archived successfully');
     });
 
-    it('should throw BadRequestException for invalid Story_id format', async () => {
-      await expect(
-        service.archiveUser('INVALID-001', mockJwtUser),
-      ).rejects.toThrow(BadRequestException);
-    });
+    it('should return the roleType in the response', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 1, status: true, role: 3 });
+      mockUserRepo.update.mockResolvedValueOnce({});
 
-    it('should only archive users from the same company', async () => {
-      userRepo.findOne.mockResolvedValue(null); // cross-company returns nothing
-
-      await expect(
-        service.archiveUser('MANA-001', mockJwtUser),
-      ).rejects.toThrow(NotFoundException);
+      const result = await service.archiveUser(1, jwtUser as any);
+      expect(result.roleType).toBe('Manager');
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // UNARCHIVE USER
-  // ═══════════════════════════════════════════════════════════════
   describe('unarchiveUser', () => {
-    it('should unarchive a manager successfully', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockManager, isActive: false });
-      userRepo.update.mockResolvedValue({ affected: 1 });
-
-      const result = await service.unarchiveUser('MANA-001', mockJwtUser);
-
-      expect(userRepo.update).toHaveBeenCalledWith(
-        { Story_id: 'MANA-001', Comp_Story_id: 'COMP-001' },
-        { isActive: true },
-      );
-      expect(result.message).toBe('Manager unarchived successfully');
-      expect(result.isActive).toBe(true);
-      expect(result.userType).toBe('Manager');
-    });
-
-    it('should unarchive a supervisor successfully', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockSupervisor, isActive: false });
-      userRepo.update.mockResolvedValue({ affected: 1 });
-
-      const result = await service.unarchiveUser('SUP-001', mockJwtUser);
-
-      expect(result.message).toBe('Supervisor unarchived successfully');
-      expect(result.userType).toBe('Supervisor');
-    });
-
-    it('should handle already active user', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockManager, isActive: true });
-
-      const result = await service.unarchiveUser('MANA-001', mockJwtUser);
-
-      expect(userRepo.update).not.toHaveBeenCalled();
-      expect(result.alreadyActive).toBe(true);
-      expect(result.isActive).toBe(true);
+    it('should throw ForbiddenException when comp_id is null', async () => {
+      await expect(service.unarchiveUser(1, noCompJwtUser as any)).rejects.toThrow(ForbiddenException);
     });
 
     it('should throw NotFoundException when user not found', async () => {
-      userRepo.findOne.mockResolvedValue(null);
-
-      await expect(
-        service.unarchiveUser('SUP-999', mockJwtUser),
-      ).rejects.toThrow(NotFoundException);
+      mockUserRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.unarchiveUser(99, jwtUser as any)).rejects.toThrow(NotFoundException);
     });
 
-    it('should throw BadRequestException for invalid Story_id format', async () => {
-      await expect(
-        service.unarchiveUser('WRONG-001', mockJwtUser),
-      ).rejects.toThrow(BadRequestException);
+    it('should return alreadyActive=true when user is already active', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 1, status: true, role: 4 });
+
+      const result = await service.unarchiveUser(1, jwtUser as any);
+      expect(result.alreadyActive).toBe(true);
+      expect(result.status).toBe(true);
+      expect(mockUserRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('should unarchive an inactive user (set status=true)', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 1, status: false, role: 4 });
+      mockUserRepo.update.mockResolvedValueOnce({});
+
+      const result = await service.unarchiveUser(1, jwtUser as any);
+      expect(mockUserRepo.update).toHaveBeenCalledWith({ id: 1, comp_id: 5 }, { status: true });
+      expect(result.status).toBe(true);
+      expect(result.message).toContain('unarchived successfully');
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════
   // GET USER STATUS
-  // ═══════════════════════════════════════════════════════════════
   describe('getUserStatus', () => {
-    it('should return status of an active manager', async () => {
-      userRepo.findOne.mockResolvedValue(mockManager);
-
-      const result = await service.getUserStatus('MANA-001', mockJwtUser);
-
-      expect(result).toEqual({
-        storyId: 'MANA-001',
-        email: 'manager@example.com',
-        isActive: true,
-        status: 'active',
-        userType: 'Manager',
-        role: 3,
-      });
-    });
-
-    it('should return status of an archived supervisor', async () => {
-      userRepo.findOne.mockResolvedValue({ ...mockSupervisor, isActive: false });
-
-      const result = await service.getUserStatus('SUP-001', mockJwtUser);
-
-      expect(result.isActive).toBe(false);
-      expect(result.status).toBe('archived');
-      expect(result.userType).toBe('Supervisor');
+    it('should throw ForbiddenException when comp_id is null', async () => {
+      await expect(service.getUserStatus(1, noCompJwtUser as any)).rejects.toThrow(ForbiddenException);
     });
 
     it('should throw NotFoundException when user not found', async () => {
-      userRepo.findOne.mockResolvedValue(null);
+      mockUserRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.getUserStatus(99, jwtUser as any)).rejects.toThrow(NotFoundException);
+    });
 
-      await expect(
-        service.getUserStatus('MANA-999', mockJwtUser),
-      ).rejects.toThrow(NotFoundException);
+    it('should return user status details for active user', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 1, story_id: 'MANA-001', email: 'mgr@co.com', status: true, role: 3 });
+
+      const result = await service.getUserStatus(1, jwtUser as any);
+      expect(result.id).toBe(1);
+      expect(result.status).toBe(true);
+      expect(result.userStatus).toBe('active');
+      expect(result.roleType).toBe('Manager');
+    });
+
+    it('should return "archived" for an inactive user', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 2, story_id: 'SUP-001', email: 'sup@co.com', status: false, role: 4 });
+
+      const result = await service.getUserStatus(2, jwtUser as any);
+      expect(result.userStatus).toBe('archived');
+      expect(result.roleType).toBe('Supervisor');
     });
   });
 });

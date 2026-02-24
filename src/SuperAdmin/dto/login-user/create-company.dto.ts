@@ -1,30 +1,22 @@
-// export class CreateCompanyDto {
-//   companyName: string;
-//   contactFirstName: string;
-//   contactLastName: string;
-//   contactEmail: string;
-//   contactPhone: string;
-// }
-
 import { IsString, IsEmail, IsOptional } from 'class-validator';
 
 export class CreateCompanyDto {
   @IsString()
-  companyName: string;
+  company_name: string;
 
   @IsString()
-  contactFirstName: string;
+  contact_first_name: string;
 
   @IsString()
-  contactLastName: string;
+  contact_last_name: string;
 
   @IsEmail()
-  contactEmail: string;
+  contact_email: string;
 
   @IsString()
-  contactPhone: string;
+  contact_phone: string;
 
   @IsOptional()
   @IsString()
-  Story_id?: string;
+  story_id?: string;
 }

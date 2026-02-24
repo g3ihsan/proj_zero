@@ -20,31 +20,33 @@ export class UserProfileController {
 
   @Get('me')
   async getMyProfile(@Request() req: { user: JwtUser }) {
-    const { story_id } = req.user;
+    const userId: number = (req.user as any).id ?? (req.user as any).user_id;
 
     try {
-      const profile = await this.userProfileService.findByStoryId(story_id);
+      const profile = await this.userProfileService.findByUserId(userId);
 
       return {
         success: true,
         statusCode: 200,
         message: 'Profile fetched successfully',
         data: {
-          storyId: profile.Story_id,
-          name: profile.name,
-          email: profile.email,
+          id: profile.id,
+          user_id: profile.user_id,
+          comp_id: profile.comp_id ?? null,
+          name: profile.name ?? null,
+          email: profile.email ?? null,
           phone: profile.phone ?? null,
-          role: profile.role,
-          compStoryId: profile.Comp_Story_id ?? null,
+          created_at: profile.created_at,
+          updated_at: profile.updated_at,
         },
       };
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw new NotFoundException(
-          `Profile not found for the authenticated user (story_id: ${story_id})`,
+          `Profile not found for the authenticated user (user_id: ${userId})`,
         );
       }
-      this.logger.error(`Failed to fetch profile for ${story_id}: ${error.message}`);
+      this.logger.error(`Failed to fetch profile for user_id ${userId}: ${error.message}`);
       throw new InternalServerErrorException('Failed to fetch user profile');
     }
   }

@@ -5,12 +5,12 @@ import { ConfigService } from '@nestjs/config';
 import { JwtUser } from './jwt-user.type';
 
 interface JwtPayload {
-  Comp_Story_id: string;
   sub: number;
   email: string;
   role: number;
   role_name: string;
-  Story_id: string;
+  story_id: string;
+  comp_id: number | null;
 }
 
 @Injectable()
@@ -29,8 +29,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: payload.email,
       role: payload.role,
       role_name: payload.role_name,
-      story_id: payload.Story_id,
-      Comp_Story_id: payload.Comp_Story_id,
+      story_id: payload.story_id,
+      comp_id: payload.comp_id,
     };
   }
 }

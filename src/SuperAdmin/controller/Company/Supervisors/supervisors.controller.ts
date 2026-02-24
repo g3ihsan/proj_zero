@@ -8,13 +8,12 @@ import {
   Body,
   Param,
   Req,
+  ParseIntPipe,
 } from '@nestjs/common';
-
 import { SupervisorsService } from '../../../service/Company/Supervisors/supervisors.service';
 import { CreateSupervisorsDto } from '../../../dto/login-user/CreateSupervisorsDto.dto';
 import { UpdateSupervisorsDto } from '../../../dto/login-user/UpdateSupervisorsDto.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-
 import type { RequestWithUser } from 'src/jwt/request-with-user.type';
 
 @Controller('supervisors')
@@ -34,33 +33,30 @@ export class SupervisorsController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('get/:storyId')
-  findOne(@Param('storyId') storyId: string, @Req() req: RequestWithUser) {
-    return this.supervisorsService.findOne(storyId, req.user);
+  @Get('get/:id')
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.supervisorsService.findOne(id, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Patch('update/:storyId')
+  @Patch('update/:id')
   update(
-    @Param('storyId') storyId: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateSupervisorsDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.supervisorsService.updateByStoryId(storyId, dto, req.user);
+    return this.supervisorsService.updateById(id, dto, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Delete('delete/:storyId')
-  remove(@Param('storyId') storyId: string, @Req() req: RequestWithUser) {
-    return this.supervisorsService.removeByStoryId(storyId, req.user);
+  @Delete('delete/:id')
+  remove(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.supervisorsService.removeById(id, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('status/:storyId')
-  companyActivateDeactivate(
-    @Param('storyId') storyId: string,
-    @Req() req: RequestWithUser,
-  ) {
-    return this.supervisorsService.companyActivateDeactivate(storyId, req.user);
+  @Post('status/:id')
+  activateDeactivate(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.supervisorsService.companyActivateDeactivate(id, req.user);
   }
 }

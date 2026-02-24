@@ -14,34 +14,25 @@ export class SupervisorsdashboardService {
     private readonly userRepo: Repository<User>,
   ) {}
 
-  // =====================================================
-  // SUPERVISOR DASHBOARD
-  // =====================================================
   async getSupervisorDashboard(jwtUser: any) {
-    // Only supervisors (role 4) are allowed
     if (jwtUser.role !== 4) {
-      throw new ForbiddenException(
-        'Only Supervisors can access this dashboard',
-      );
+      throw new ForbiddenException('Only Supervisors can access this dashboard');
     }
 
-    // Fetch supervisor's company
     const company = await this.companyRepo.findOne({
-      where: { Story_id: jwtUser.Story_id },
+      where: { id: jwtUser.comp_id },
     });
 
-    // Count users belonging to the same company
     const totalUsers = await this.userRepo.count({
-      where: { Story_id: jwtUser.Story_id },
+      where: { comp_id: jwtUser.comp_id },
     });
 
     return {
       message: 'Supervisor Dashboard Loaded',
       supervisor: jwtUser.email,
-      company: company?.companyName ?? 'N/A',
-      stats: {
-        totalUsers,
-      },
+      companyId: jwtUser.comp_id,
+      company: company?.company_name ?? 'N/A',
+      stats: { totalUsers },
     };
   }
 }

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, Brackets } from 'typeorm';
 import { User } from '../../entity/user.entity';
@@ -13,12 +13,12 @@ import {
 import { JwtUser } from 'src/jwt/jwt-user.type';
 
 interface UserDetails {
-  Story_id: string;
+  story_id: string;
   first_name: string;
   last_name: string;
   email: string;
   phone: string | null;
-  comp_story_id: string;
+  comp_id: number;
 }
 
 @Injectable()
@@ -26,193 +26,135 @@ export class UsersListService {
   constructor(
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
-    
+
     @InjectRepository(Manager)
     private readonly managerRepo: Repository<Manager>,
-    
+
     @InjectRepository(Supervisor)
     private readonly supervisorRepo: Repository<Supervisor>,
-    
+
     private readonly dataSource: DataSource,
   ) {}
 
-  async getUsersList(filters: GetUsersListDto, jwtUser: JwtUser) {
-    const companyStoryId = jwtUser.Comp_Story_id || jwtUser.story_id;
-
-    // Base query - ONLY filter managers and supervisors for this company
-    const queryBuilder = this.userRepo
-      .createQueryBuilder('user')
-      .where('user.Comp_Story_id = :companyStoryId', { companyStoryId })
-      .andWhere('user.Comp_Story_id IS NOT NULL')
-      .andWhere('user.Story_id IS NOT NULL');
-
-    // FILTER BY USER TYPE (Tab filter)
-    if (filters.type === UserTypeFilter.MANAGERS) {
-      queryBuilder.andWhere('user.role = :role', { role: 3 }); // Manager role
-      queryBuilder.andWhere('user.Story_id LIKE :managerPrefix', {
-        managerPrefix: 'MANA-%',
-      });
-    } else if (filters.type === UserTypeFilter.SUPERVISORS) {
-      queryBuilder.andWhere('user.role = :role', { role: 4 }); // Supervisor role
-      queryBuilder.andWhere('user.Story_id LIKE :supervisorPrefix', {
-        supervisorPrefix: 'SUP-%',
-      });
-    } else {
-      // Show both managers and supervisors
-      queryBuilder.andWhere(
-        new Brackets((qb) => {
-          qb.where(
-            '(user.role = :managerRole AND user.Story_id LIKE :managerPrefix)',
-            { managerRole: 3, managerPrefix: 'MANA-%' },
-          ).orWhere(
-            '(user.role = :supervisorRole AND user.Story_id LIKE :supervisorPrefix)',
-            { supervisorRole: 4, supervisorPrefix: 'SUP-%' },
-          );
-        }),
+  private requireCompanyId(jwtUser: JwtUser): number {
+    if (jwtUser.comp_id === null || jwtUser.comp_id === undefined) {
+      throw new ForbiddenException(
+        'This endpoint is only accessible to company-scoped accounts',
       );
     }
+    return jwtUser.comp_id;
+  }
 
-    // FILTER BY STATUS (Active/Archived)
+  async getUsersList(filters: GetUsersListDto, jwtUser: JwtUser) {
+    const companyId = this.requireCompanyId(jwtUser);
+
+    const queryBuilder = this.userRepo
+      .createQueryBuilder('user')
+      .where('user.comp_id = :companyId', { companyId })
+      .andWhere('user.comp_id IS NOT NULL')
+      .andWhere('user.story_id IS NOT NULL');
+
+    // FILTER BY USER TYPE
+    if (filters.type === UserTypeFilter.MANAGERS) {
+      queryBuilder.andWhere('user.role = :role', { role: 3 });
+    } else if (filters.type === UserTypeFilter.SUPERVISORS) {
+      queryBuilder.andWhere('user.role = :role', { role: 4 });
+    } else {
+      queryBuilder.andWhere('user.role IN (:...roles)', { roles: [3, 4] });
+    }
+
+    // FILTER BY STATUS
     if (filters.status === StatusFilter.ACTIVE) {
-      queryBuilder.andWhere('user.isActive = :isActive', { isActive: true });
+      queryBuilder.andWhere('user.status = :status', { status: true });
     } else if (filters.status === StatusFilter.ARCHIVED) {
-      queryBuilder.andWhere('user.isActive = :isActive', { isActive: false });
+      queryBuilder.andWhere('user.status = :status', { status: false });
     }
 
     // SEARCH FILTER
     if (filters.search && filters.search.trim()) {
       const searchTerm = `%${filters.search.trim()}%`;
 
-      // Get Story_ids that match search from unified tables
-      const matchingManagerIds = await this.searchInManagerTable(
-        companyStoryId,
-        searchTerm,
-      );
-      const matchingSupervisorIds = await this.searchInSupervisorTable(
-        companyStoryId,
-        searchTerm,
-      );
+      const matchingUserIds = await this.searchInManagerAndSupervisorTables(companyId, searchTerm);
 
-      const matchingStoryIds = [
-        ...matchingManagerIds,
-        ...matchingSupervisorIds,
-      ];
-
-      if (matchingStoryIds.length > 0) {
+      if (matchingUserIds.length > 0) {
         queryBuilder.andWhere(
           new Brackets((qb) => {
             qb.where('user.email LIKE :search', { search: searchTerm }).orWhere(
-              'user.Story_id IN (:...storyIds)',
-              { storyIds: matchingStoryIds },
+              'user.id IN (:...userIds)',
+              { userIds: matchingUserIds },
             );
           }),
         );
       } else {
-        queryBuilder.andWhere('user.email LIKE :search', {
-          search: searchTerm,
-        });
+        queryBuilder.andWhere('user.email LIKE :search', { search: searchTerm });
       }
     }
 
     // SORTING
     const sortField = this.getSortField(filters.sortBy);
-    const sortOrder = (filters.sortOrder?.toUpperCase() ||
-      'DESC') as 'ASC' | 'DESC';
+    const sortOrder = (filters.sortOrder?.toUpperCase() || 'DESC') as 'ASC' | 'DESC';
     queryBuilder.orderBy(sortField, sortOrder);
 
-    // PAGINATION (Optional)
+    // PAGINATION
     const shouldPaginate = filters.page !== undefined && filters.limit !== undefined;
-
     if (shouldPaginate) {
-      const page = filters.page!;
-      const limit = filters.limit!;
-      const skip = (page - 1) * limit;
-      queryBuilder.skip(skip).take(limit);
+      const skip = (filters.page! - 1) * filters.limit!;
+      queryBuilder.skip(skip).take(filters.limit!);
     }
 
     const [users, total] = await queryBuilder.getManyAndCount();
-
-    const enrichedUsers = await this.enrichUsersWithDetails(
-      users,
-      companyStoryId,
-    );
+    const enrichedUsers = await this.enrichUsersWithDetails(users, companyId);
 
     if (shouldPaginate) {
-      const page = filters.page!;
-      const limit = filters.limit!;
-      
       return {
         data: enrichedUsers,
         pagination: {
           total,
-          page,
-          limit,
-          totalPages: Math.ceil(total / limit),
+          page: filters.page!,
+          limit: filters.limit!,
+          totalPages: Math.ceil(total / filters.limit!),
         },
       };
-    } else {
-      return {
-        data: enrichedUsers,
-        total,
-      };
     }
+    return { data: enrichedUsers, total };
   }
 
-  // Search in managers unified table
-  private async searchInManagerTable(
-    companyStoryId: string,
+  // Search managers and supervisors by name/phone, return matching user_ids
+  private async searchInManagerAndSupervisorTables(
+    companyId: number,
     searchTerm: string,
-  ): Promise<string[]> {
-    try {
-      const managers = await this.managerRepo
+  ): Promise<number[]> {
+    const nameFilter = new Brackets((qb) => {
+      qb.where('first_name LIKE :search', { search: searchTerm })
+        .orWhere('last_name LIKE :search', { search: searchTerm })
+        .orWhere('email LIKE :search', { search: searchTerm })
+        .orWhere('phone LIKE :search', { search: searchTerm });
+    });
+
+    const [managers, supervisors] = await Promise.all([
+      this.managerRepo
         .createQueryBuilder('manager')
-        .where('manager.comp_story_id = :companyStoryId', { companyStoryId })
-        .andWhere(
-          new Brackets((qb) => {
-            qb.where('manager.first_name LIKE :search', { search: searchTerm })
-              .orWhere('manager.last_name LIKE :search', { search: searchTerm })
-              .orWhere('manager.email LIKE :search', { search: searchTerm })
-              .orWhere('manager.phone LIKE :search', { search: searchTerm });
-          }),
-        )
-        .select(['manager.Story_id'])
-        .getMany();
+        .where('manager.comp_id = :companyId', { companyId })
+        .andWhere(nameFilter)
+        .select(['manager.user_id'])
+        .getMany()
+        .catch(() => [] as Manager[]),
 
-      return managers.map((m) => m.Story_id);
-    } catch (error) {
-      console.error('Error searching in managers table:', error);
-      return [];
-    }
-  }
-
-  // Search in supervisors unified table
-  private async searchInSupervisorTable(
-    companyStoryId: string,
-    searchTerm: string,
-  ): Promise<string[]> {
-    try {
-      const supervisors = await this.supervisorRepo
+      this.supervisorRepo
         .createQueryBuilder('supervisor')
-        .where('supervisor.comp_story_id = :companyStoryId', { companyStoryId })
-        .andWhere(
-          new Brackets((qb) => {
-            qb.where('supervisor.first_name LIKE :search', { search: searchTerm })
-              .orWhere('supervisor.last_name LIKE :search', { search: searchTerm })
-              .orWhere('supervisor.email LIKE :search', { search: searchTerm })
-              .orWhere('supervisor.phone LIKE :search', { search: searchTerm });
-          }),
-        )
-        .select(['supervisor.Story_id'])
-        .getMany();
+        .where('supervisor.comp_id = :companyId', { companyId })
+        .andWhere(nameFilter)
+        .select(['supervisor.user_id'])
+        .getMany()
+        .catch(() => [] as Supervisor[]),
+    ]);
 
-      return supervisors.map((s) => s.Story_id);
-    } catch (error) {
-      console.error('Error searching in supervisors table:', error);
-      return [];
-    }
+    return [
+      ...managers.map((m) => m.user_id),
+      ...supervisors.map((s) => s.user_id),
+    ];
   }
 
-  // Get sort field mapping
   private getSortField(sortBy?: SortBy): string {
     switch (sortBy) {
       case SortBy.EMAIL:
@@ -221,276 +163,172 @@ export class UsersListService {
         return 'user.role';
       case SortBy.CREATED_DATE:
       default:
-        return 'user.createdAt';
+        return 'user.created_at';
     }
   }
 
-  // Enrich users with data from unified tables
-  private async enrichUsersWithDetails(
-    users: User[],
-    companyStoryId: string,
-  ): Promise<any[]> {
-    console.log('Enriching users with unified table data...');
-    console.log('Company Story ID:', companyStoryId);
-
-    const enrichedUsers = await Promise.all(
+  private async enrichUsersWithDetails(users: User[], companyId: number): Promise<any[]> {
+    return Promise.all(
       users.map(async (user) => {
         let additionalData: UserDetails | null = null;
 
         if (user.role === 3) {
-          additionalData = await this.getManagerDetails(
-            user.Story_id,
-            companyStoryId,
-          );
+          additionalData = await this.getManagerDetails(user.id, companyId);
         } else if (user.role === 4) {
-          additionalData = await this.getSupervisorDetails(
-            user.Story_id,
-            companyStoryId,
-          );
+          additionalData = await this.getSupervisorDetails(user.id, companyId);
         }
 
         return {
           id: user.id,
-          storyId: user.Story_id,
+          storyId: user.story_id,
           email: user.email,
           role: user.role,
           roleType: this.getRoleType(user.role),
-          isActive: user.isActive,
-          createdAt: user.createdAt,
-          updatedAt: user.updatedAt,
-          firstName: additionalData?.first_name || null,
-          lastName: additionalData?.last_name || null,
+          status: user.status,
+          created_at: user.created_at,
+          updated_at: user.updated_at,
+          firstName: additionalData?.first_name ?? null,
+          lastName: additionalData?.last_name ?? null,
           fullName: additionalData
             ? `${additionalData.first_name} ${additionalData.last_name}`
             : null,
-          phone: additionalData?.phone || null,
+          phone: additionalData?.phone ?? null,
         };
       }),
     );
-
-    return enrichedUsers;
   }
 
-  // Get manager details from unified managers table
-  private async getManagerDetails(
-    storyId: string,
-    companyStoryId: string,
-  ): Promise<UserDetails | null> {
+  private async getManagerDetails(userId: number, companyId: number): Promise<UserDetails | null> {
     try {
       const manager = await this.managerRepo.findOne({
-        where: {
-          Story_id: storyId,
-          comp_story_id: companyStoryId,
-        },
+        where: { user_id: userId, comp_id: companyId },
       });
-
       if (!manager) return null;
-
-      // Convert Manager entity to UserDetails interface
       return {
-        Story_id: manager.Story_id,
+        story_id: manager.story_id,
         first_name: manager.first_name,
         last_name: manager.last_name,
         email: manager.email,
         phone: manager.phone ?? null,
-        comp_story_id: manager.comp_story_id,
+        comp_id: manager.comp_id,
       };
-    } catch (error) {
-      console.error('Error fetching manager details:', error);
+    } catch {
       return null;
     }
   }
 
-  // Get supervisor details from unified supervisors table
-  private async getSupervisorDetails(
-    storyId: string,
-    companyStoryId: string,
-  ): Promise<UserDetails | null> {
+  private async getSupervisorDetails(userId: number, companyId: number): Promise<UserDetails | null> {
     try {
       const supervisor = await this.supervisorRepo.findOne({
-        where: {
-          Story_id: storyId,
-          comp_story_id: companyStoryId,
-        },
+        where: { user_id: userId, comp_id: companyId },
       });
-
       if (!supervisor) return null;
-
       return {
-        Story_id: supervisor.Story_id,
+        story_id: supervisor.story_id,
         first_name: supervisor.first_name,
         last_name: supervisor.last_name,
         email: supervisor.email,
         phone: supervisor.phone ?? null,
-        comp_story_id: supervisor.comp_story_id,
+        comp_id: supervisor.comp_id,
       };
-    } catch (error) {
-      console.error('Error fetching supervisor details:', error);
+    } catch {
       return null;
     }
   }
 
   private getRoleType(role: number): string {
-    switch (role) {
-      case 1:
-        return 'Superadmin';
-      case 2:
-        return 'Company Admin';
-      case 3:
-        return 'Manager';
-      case 4:
-        return 'Supervisor';
-      case 5:
-        return 'User';
-      default:
-        return 'Unknown';
-    }
+    const map: Record<number, string> = {
+      1: 'Superadmin',
+      2: 'Company Admin',
+      3: 'Manager',
+      4: 'Supervisor',
+      5: 'User',
+    };
+    return map[role] || 'Unknown';
   }
 
-  // Archive a user (set isActive = false)
-  async archiveUser(storyId: string, jwtUser: JwtUser) {
-    const companyStoryId = jwtUser.Comp_Story_id || jwtUser.story_id;
+  // Archive a user (set status = false) — by user id
+  async archiveUser(userId: number, jwtUser: JwtUser) {
+    const companyId = this.requireCompanyId(jwtUser);
 
-    console.log('=== ARCHIVE USER ===');
-    console.log('Story ID to archive:', storyId);
-    console.log('Company Story ID:', companyStoryId);
-
-    // Determine user type from Story_id prefix
-    const userType = this.getUserTypeFromStoryId(storyId);
-
-    if (!userType) {
-      throw new BadRequestException(
-        `Invalid Story_id format. Expected MANA-xxx or SUP-xxx, got: ${storyId}`,
-      );
-    }
-
-    // Find the user
     const user = await this.userRepo.findOne({
-      where: {
-        Story_id: storyId,
-        Comp_Story_id: companyStoryId,
-      },
+      where: { id: userId, comp_id: companyId },
     });
 
     if (!user) {
-      throw new NotFoundException(
-        `${userType} with Story_id '${storyId}' not found`,
-      );
+      throw new NotFoundException(`User with id '${userId}' not found`);
     }
 
-    // Check if already archived
-    if (!user.isActive) {
+    if (!user.status) {
       return {
-        message: `${userType} is already archived`,
-        storyId: storyId,
-        isActive: false,
+        message: `User is already archived`,
+        id: userId,
+        status: false,
         alreadyArchived: true,
       };
     }
 
-    // Archive the user (soft delete) - use composite key
-    await this.userRepo.update(
-      { Story_id: storyId, Comp_Story_id: companyStoryId },
-      { isActive: false },
-    );
+    await this.userRepo.update({ id: userId, comp_id: companyId }, { status: false });
 
     return {
-      message: `${userType} archived successfully`,
-      storyId: storyId,
-      isActive: false,
-      userType: userType,
+      message: `User archived successfully`,
+      id: userId,
+      status: false,
+      roleType: this.getRoleType(user.role),
     };
   }
 
-  // Unarchive a user (set isActive = true)
-  async unarchiveUser(storyId: string, jwtUser: JwtUser) {
-    const companyStoryId = jwtUser.Comp_Story_id || jwtUser.story_id;
+  // Unarchive a user (set status = true) — by user id
+  async unarchiveUser(userId: number, jwtUser: JwtUser) {
+    const companyId = this.requireCompanyId(jwtUser);
 
-    console.log('=== UNARCHIVE USER ===');
-    console.log('Story ID to unarchive:', storyId);
-    console.log('Company Story ID:', companyStoryId);
-
-    // Determine user type from Story_id prefix
-    const userType = this.getUserTypeFromStoryId(storyId);
-
-    if (!userType) {
-      throw new BadRequestException(
-        `Invalid Story_id format. Expected MANA-xxx or SUP-xxx, got: ${storyId}`,
-      );
-    }
-
-    // Find the user
     const user = await this.userRepo.findOne({
-      where: {
-        Story_id: storyId,
-        Comp_Story_id: companyStoryId,
-      },
+      where: { id: userId, comp_id: companyId },
     });
 
     if (!user) {
-      throw new NotFoundException(
-        `${userType} with Story_id '${storyId}' not found`,
-      );
+      throw new NotFoundException(`User with id '${userId}' not found`);
     }
 
-    // Check if already active
-    if (user.isActive) {
+    if (user.status) {
       return {
-        message: `${userType} is already active`,
-        storyId: storyId,
-        isActive: true,
+        message: `User is already active`,
+        id: userId,
+        status: true,
         alreadyActive: true,
       };
     }
 
-    // Unarchive the user (restore) - use composite key
-    await this.userRepo.update(
-      { Story_id: storyId, Comp_Story_id: companyStoryId },
-      { isActive: true },
-    );
+    await this.userRepo.update({ id: userId, comp_id: companyId }, { status: true });
 
     return {
-      message: `${userType} unarchived successfully`,
-      storyId: storyId,
-      isActive: true,
-      userType: userType,
+      message: `User unarchived successfully`,
+      id: userId,
+      status: true,
+      roleType: this.getRoleType(user.role),
     };
   }
 
- // Get user status (check if active or archived)
-  async getUserStatus(storyId: string, jwtUser: JwtUser) {
-    const companyStoryId = jwtUser.Comp_Story_id || jwtUser.story_id;
+  // Get user status — by user id
+  async getUserStatus(userId: number, jwtUser: JwtUser) {
+    const companyId = this.requireCompanyId(jwtUser);
 
     const user = await this.userRepo.findOne({
-      where: {
-        Story_id: storyId,
-        Comp_Story_id: companyStoryId,
-      },
+      where: { id: userId, comp_id: companyId },
     });
 
     if (!user) {
-      throw new NotFoundException(`User with Story_id '${storyId}' not found`);
+      throw new NotFoundException(`User with id '${userId}' not found`);
     }
-
-    const userType = this.getUserTypeFromStoryId(storyId);
 
     return {
-      storyId: storyId,
+      id: userId,
+      storyId: user.story_id,
       email: user.email,
-      isActive: user.isActive,
-      status: user.isActive ? 'active' : 'archived',
-      userType: userType,
+      status: user.status,
+      userStatus: user.status ? 'active' : 'archived',
+      roleType: this.getRoleType(user.role),
       role: user.role,
     };
-  }
-
- // Helper: Determine user type from Story_id prefix
-  private getUserTypeFromStoryId(storyId: string): string | null {
-    if (storyId.startsWith('MANA-')) {
-      return 'Manager';
-    } else if (storyId.startsWith('SUP-')) {
-      return 'Supervisor';
-    }
-    return null;
   }
 }

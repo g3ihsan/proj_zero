@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Query,
@@ -16,7 +17,7 @@ import {
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/common/filters/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import type  { RequestWithUser } from 'src/jwt/request-with-user.type';
+import type { RequestWithUser } from 'src/jwt/request-with-user.type';
 import { InventoryService } from 'src/SuperAdmin/service/Company/Inventory/inventory.service';
 import { CreateInventoryItemDto } from 'src/SuperAdmin/dto/login-user/Inventory/create-inventory-item.dto';
 import { UpdateInventoryItemDto } from 'src/SuperAdmin/dto/login-user/Inventory/update-inventory-item.dto';
@@ -27,7 +28,6 @@ import { diskStorage } from 'multer';
 import * as fs from 'fs';
 import { GetAuditLogsQueryDto } from 'src/SuperAdmin/dto/login-user/Inventory/get-audit-logs-query.dto';
 
-// ─── Shared multer config ─────────────────────────────────────────────────────
 const csvFileInterceptor = FileInterceptor('file', {
   storage: diskStorage({
     destination: './temp',
@@ -39,7 +39,7 @@ const csvFileInterceptor = FileInterceptor('file', {
     }
     cb(null, true);
   },
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  limits: { fileSize: 5 * 1024 * 1024 },
 });
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -48,170 +48,81 @@ const csvFileInterceptor = FileInterceptor('file', {
 export class InventoryController {
   constructor(
     private readonly inventoryService: InventoryService,
-    private readonly inventoryImportService: InventoryImportService
+    private readonly inventoryImportService: InventoryImportService,
   ) {}
 
   // ── CREATE ──────────────────────────────────────────────────────────────────
   @Post()
-  create(
-    @Body() dto: CreateInventoryItemDto,
-    @Req() req: RequestWithUser,
-  ) {
+  create(@Body() dto: CreateInventoryItemDto, @Req() req: RequestWithUser) {
     return this.inventoryService.create(dto, req.user);
   }
 
-  // ── LIST (paginated + filters) ───────────────────────────────────────────────
+  // ── LIST ────────────────────────────────────────────────────────────────────
   @Get()
-  findAll(
-    @Query() query: GetInventoryQueryDto,
-    @Req() req: RequestWithUser,
-  ) {
+  findAll(@Query() query: GetInventoryQueryDto, @Req() req: RequestWithUser) {
     return this.inventoryService.findAll(query, req.user);
   }
 
-  // ── MOBILE PRELOADED ITEMS (US 1.4) ─────────────────────────────────────────
+  // ── MOBILE PRELOADED ────────────────────────────────────────────────────────
   @Get('mobile/preloaded')
   getMobilePreloadedItems(@Req() req: RequestWithUser) {
     return this.inventoryService.getMobilePreloadedItems(req.user);
   }
 
-  // ── AUDIT LOGS ───────────────────────────────────────────────────────────────
+  // ── AUDIT LOGS ──────────────────────────────────────────────────────────────
   @Get('logs')
-getAuditLogs(
-  @Query() query: GetAuditLogsQueryDto,
-  @Req() req: RequestWithUser,
-) {
-  return this.inventoryService.getAuditLogs(req.user, query);
-}
-
-  // ── GET ONE ──────────────────────────────────────────────────────────────────
-  @Get(':partNumber')
-  findOne(
-    @Param('partNumber') partNumber: string,
-    @Req() req: RequestWithUser,
-  ) {
-    return this.inventoryService.findOne(partNumber, req.user);
+  getAuditLogs(@Query() query: GetAuditLogsQueryDto, @Req() req: RequestWithUser) {
+    return this.inventoryService.getAuditLogs(req.user, query);
   }
 
-  // ── UPDATE ──────────────────────────────────────────────────────────────────
-  @Patch(':partNumber')
+  // ── GET ONE by id ────────────────────────────────────────────────────────────
+  @Get(':id')
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.inventoryService.findOne(id, req.user);
+  }
+
+  // ── UPDATE by id ─────────────────────────────────────────────────────────────
+  @Patch(':id')
   update(
-    @Param('partNumber') partNumber: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateInventoryItemDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.inventoryService.update(partNumber, dto, req.user);
+    return this.inventoryService.update(id, dto, req.user);
   }
 
-  // ── DELETE ──────────────────────────────────────────────────────────────────
-  @Delete(':partNumber')
-  remove(
-    @Param('partNumber') partNumber: string,
-    @Req() req: RequestWithUser,
-  ) {
-    return this.inventoryService.remove(partNumber, req.user);
+  // ── DELETE by id ─────────────────────────────────────────────────────────────
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number, @Req() req: RequestWithUser) {
+    return this.inventoryService.remove(id, req.user);
   }
 
-  // ── TOGGLE MOBILE PRELOAD (US 1.4) ──────────────────────────────────────────
-  /**
-   * Dedicated endpoint to flip the is_mobile_preload flag.
-   * Use this instead of PATCH when only toggling the checkbox from the UI.
-   * Returns the updated item with the new flag value.
-   */
-  @Post(':partNumber/toggle-mobile')
+  // ── TOGGLE MOBILE PRELOAD by id ───────────────────────────────────────────────
+  @Post(':id/toggle-mobile')
   toggleMobilePreload(
-    @Param('partNumber') partNumber: string,
+    @Param('id', ParseIntPipe) id: number,
     @Req() req: RequestWithUser,
   ) {
-    return this.inventoryService.toggleMobilePreload(partNumber, req.user);
+    return this.inventoryService.toggleMobilePreload(id, req.user);
   }
 
-  // ── CSV BULK IMPORT ─────────────────────────────────────────────────────────
-// @Post('import')
-// @UseInterceptors(
-//   FileInterceptor('file', {
-//     storage: diskStorage({
-//       destination: './temp',
-//       filename: (req, file, callback) => {
-//         const uniqueName = `${Date.now()}-${file.originalname}`;
-//         callback(null, uniqueName);
-//       },
-//     }),
-//     fileFilter: (req, file, callback) => {
-//       // Only accept CSV files
-//       if (!file.originalname.match(/\.(csv)$/)) {
-//         return callback(
-//           new BadRequestException('Only CSV files are allowed'),
-//           false,
-//         );
-//       }
-//       callback(null, true);
-//     },
-//     limits: {
-//       fileSize: 5 * 1024 * 1024, // 5MB max
-//     },
-//   }),
-// )
-// async importCsv(
-//   @UploadedFile() file: Express.Multer.File,
-//   @Req() req: RequestWithUser,
-// ) {
-//   if (!file) {
-//     throw new BadRequestException('CSV file is required');
-//   }
-
-//   try {
-//     // Read file buffer
-//     const fs = require('fs');
-//     const csvBuffer = fs.readFileSync(file.path);
-
-//     // Process import
-//     const result = await this.inventoryImportService.importFromCsv(
-//       csvBuffer,
-//       req.user,
-//     );
-
-//     // Delete temporary file
-//     fs.unlinkSync(file.path);
-
-//     return result;
-//   } catch (error) {
-//     // Clean up file if exists
-//     try {
-//       const fs = require('fs');
-//       if (file && file.path) {
-//         fs.unlinkSync(file.path);
-//       }
-//     } catch (cleanupError) {
-//       // Ignore cleanup errors
-//     }
-
-//     throw error;
-//   }
-// }
-
-// CSV validate
-@Post('import/validate')
+  // ── CSV VALIDATE ─────────────────────────────────────────────────────────────
+  @Post('import/validate')
   @UseInterceptors(csvFileInterceptor)
   async validateCsv(
     @UploadedFile() file: Express.Multer.File,
     @Req() req: RequestWithUser,
   ) {
-    if (!file) {
-      throw new BadRequestException('CSV file is required');
-    }
-
+    if (!file) throw new BadRequestException('CSV file is required');
     try {
       const csvBuffer = fs.readFileSync(file.path);
-      const result = await this.inventoryImportService.validateCsv(csvBuffer, req.user);
-      return result;
+      return await this.inventoryImportService.validateCsv(csvBuffer, req.user);
     } finally {
-      // Always clean up the temp file
       this.deleteTempFile(file?.path);
     }
   }
 
-  // Import validated rows
+  // ── CSV IMPORT ───────────────────────────────────────────────────────────────
   @Post('import')
   async importCsv(
     @Body('rows') rows: ValidatedRow[],
@@ -220,16 +131,14 @@ getAuditLogs(
     if (!rows || !Array.isArray(rows) || rows.length === 0) {
       throw new BadRequestException('No rows provided for import');
     }
-
     return this.inventoryImportService.importValidatedRows(rows, req.user);
   }
 
-  // ─── helpers ────────────────────────────────────────────────────────────────
   private deleteTempFile(filePath?: string) {
     try {
       if (filePath) fs.unlinkSync(filePath);
     } catch {
-      // Ignore cleanup errors
+      // ignore
     }
   }
 }

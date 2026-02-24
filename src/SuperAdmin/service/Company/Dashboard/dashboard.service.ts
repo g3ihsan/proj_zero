@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-
-// Import your entities
 import { Company } from 'src/SuperAdmin/entity/company.entity';
 import { User } from 'src/SuperAdmin/entity/user.entity';
 
@@ -16,45 +14,33 @@ export class DashboardService {
     private readonly userRepo: Repository<User>,
   ) {}
 
-  /**
-   * MAIN DASHBOARD (Company Dashboard)
-   */
   async getCompanyDashboard(jwtUser: any) {
-    const companyStoryId = jwtUser.story_id;
+    const companyId = jwtUser.comp_id;
 
-    // -----------------------------------------
-    // COUNTS
-    // -----------------------------------------
     const totalManagers = await this.userRepo.count({
-      where: { role: 3, Story_id: companyStoryId },
+      where: { role: 3, comp_id: companyId },
     });
 
     const totalSupervisors = await this.userRepo.count({
-      where: { role: 4, Story_id: companyStoryId },
+      where: { role: 4, comp_id: companyId },
     });
 
     const totalEmployees = await this.userRepo.count({
-      where: { role: 5, Story_id: companyStoryId },
+      where: { role: 5, comp_id: companyId },
     });
 
     const activeUsers = await this.userRepo.count({
-      where: { isActive: true, Story_id: companyStoryId },
+      where: { status: true, comp_id: companyId },
     });
 
     const inactiveUsers = await this.userRepo.count({
-      where: { isActive: false, Story_id: companyStoryId },
+      where: { status: false, comp_id: companyId },
     });
 
-    // -----------------------------------------
-    // COMPANY INFO (Optional)
-    // -----------------------------------------
     const company = await this.companyRepo.findOne({
-      where: { Story_id: companyStoryId },
+      where: { story_id: jwtUser.story_id },
     });
 
-    // -----------------------------------------
-    // FINAL RESPONSE
-    // -----------------------------------------
     return {
       company: company ?? {},
       statistics: {
@@ -63,7 +49,7 @@ export class DashboardService {
         employees: totalEmployees,
         activeUsers,
         inactiveUsers,
-        companyStoryId,
+        companyId,
       },
       message: 'Company dashboard fetched successfully',
     };

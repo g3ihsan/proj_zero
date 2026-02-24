@@ -16,7 +16,7 @@ export enum StatusFilter {
 export enum SortBy {
   NAME = 'name',
   EMAIL = 'email',
-  CREATED_DATE = 'createdAt',
+  CREATED_DATE = 'created_at',
   ROLE = 'role',
 }
 

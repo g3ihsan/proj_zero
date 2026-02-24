@@ -1,56 +1,29 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { SupervisorsController } from './supervisors.controller';
 import { SupervisorsService } from '../../../service/Company/Supervisors/supervisors.service';
-import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { ExecutionContext } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 describe('SupervisorsController', () => {
   let controller: SupervisorsController;
-  let service: SupervisorsService;
-
-  const mockJwtUser = {
-    userId: 1,
-    email: 'admin@company.com',
-    role: 2,
-    story_id: 'COMP-001',
-    Comp_Story_id: null,
-  };
-
-  const mockRequest = {
-    user: mockJwtUser,
-  } as any;
 
   const mockSupervisorsService = {
     create: jest.fn(),
     findAll: jest.fn(),
     findOne: jest.fn(),
-    updateByStoryId: jest.fn(),
-    removeByStoryId: jest.fn(),
+    updateById: jest.fn(),
+    removeById: jest.fn(),
     companyActivateDeactivate: jest.fn(),
   };
 
-  /** Mock Guard that always allows requests */
-  const mockJwtAuthGuard = {
-    canActivate: jest.fn((context: ExecutionContext) => true),
-  };
+  const req = { user: { story_id: 'COMP-001', comp_id: 1, role: 2 } };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [SupervisorsController],
-      providers: [
-        {
-          provide: SupervisorsService,
-          useValue: mockSupervisorsService,
-        },
-      ],
-    })
-      .overrideGuard(JwtAuthGuard)
-      .useValue(mockJwtAuthGuard)
-      .compile();
+      providers: [{ provide: SupervisorsService, useValue: mockSupervisorsService }],
+    }).compile();
 
     controller = module.get<SupervisorsController>(SupervisorsController);
-    service = module.get<SupervisorsService>(SupervisorsService);
-
     jest.clearAllMocks();
   });
 
@@ -58,90 +31,93 @@ describe('SupervisorsController', () => {
     expect(controller).toBeDefined();
   });
 
-  // ---------------- CREATE ----------------
+  // POST
   describe('create', () => {
-    it('should create a supervisor', async () => {
-      const dto = { firstName: 'Jane', lastName: 'Doe' } as any;
-      const result = { message: 'Supervisor created' };
+    const dto = { firstName: 'Jane', lastName: 'Smith', email: 'jane@co.com', phone: '111' } as any;
 
-      mockSupervisorsService.create.mockResolvedValue(result);
+    it('should call service.create with dto and user', async () => {
+      const response = { message: 'Supervisor created successfully', supervisorCode: 'SUP-001' };
+      mockSupervisorsService.create.mockResolvedValueOnce(response);
 
-      expect(await controller.create(dto, mockRequest)).toEqual(result);
-      expect(service.create).toHaveBeenCalledWith(dto, mockJwtUser);
+      const result = await controller.create(dto, req as any);
+      expect(mockSupervisorsService.create).toHaveBeenCalledWith(dto, req.user);
+      expect(result).toEqual(response);
+    });
+
+    it('should propagate ForbiddenException for non-admin users', async () => {
+      mockSupervisorsService.create.mockRejectedValueOnce(new ForbiddenException());
+      await expect(controller.create(dto, req as any)).rejects.toThrow(ForbiddenException);
     });
   });
 
-  // ---------------- FIND ALL ----------------
+  // GET 
   describe('findAll', () => {
-    it('should return all supervisors', async () => {
-      const result = [{ Story_id: 'SUP-001' }];
+    it('should call service.findAll with user and return all supervisors', async () => {
+      const supervisors = [{ id: 1, story_id: 'SUP-001' }];
+      mockSupervisorsService.findAll.mockResolvedValueOnce(supervisors);
 
-      mockSupervisorsService.findAll.mockResolvedValue(result);
-
-      expect(await controller.findAll(mockRequest)).toEqual(result);
-      expect(service.findAll).toHaveBeenCalledWith(mockJwtUser);
+      const result = await controller.findAll(req as any);
+      expect(mockSupervisorsService.findAll).toHaveBeenCalledWith(req.user);
+      expect(result).toEqual(supervisors);
     });
   });
 
-  // ---------------- FIND ONE ----------------
+  // GET 
   describe('findOne', () => {
-    it('should return a single supervisor', async () => {
-      const result = { Story_id: 'SUP-001' };
+    it('should call service.findOne with numeric id and user', async () => {
+      const supervisor = { id: 1, story_id: 'SUP-001', comp_id: 1 };
+      mockSupervisorsService.findOne.mockResolvedValueOnce(supervisor);
 
-      mockSupervisorsService.findOne.mockResolvedValue(result);
+      const result = await controller.findOne(1, req as any);
+      expect(mockSupervisorsService.findOne).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(supervisor);
+    });
 
-      expect(await controller.findOne('SUP-001', mockRequest)).toEqual(result);
-      expect(service.findOne).toHaveBeenCalledWith('SUP-001', mockJwtUser);
+    it('should propagate NotFoundException when supervisor not found', async () => {
+      mockSupervisorsService.findOne.mockRejectedValueOnce(new NotFoundException());
+      await expect(controller.findOne(999, req as any)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ---------------- UPDATE ----------------
+  // PATCH 
   describe('update', () => {
-    it('should update a supervisor', async () => {
+    it('should call service.updateById with numeric id, dto, and user', async () => {
+      const response = { message: 'Supervisor updated successfully', updated: {} };
+      mockSupervisorsService.updateById.mockResolvedValueOnce(response);
       const dto = { firstName: 'Updated' } as any;
-      const result = { message: 'Updated successfully' };
 
-      mockSupervisorsService.updateByStoryId.mockResolvedValue(result);
-
-      expect(await controller.update('SUP-001', dto, mockRequest)).toEqual(result);
-      expect(service.updateByStoryId).toHaveBeenCalledWith(
-        'SUP-001',
-        dto,
-        mockJwtUser,
-      );
+      const result = await controller.update(1, dto, req as any);
+      expect(mockSupervisorsService.updateById).toHaveBeenCalledWith(1, dto, req.user);
+      expect(result).toEqual(response);
     });
   });
 
-  // ---------------- DELETE ----------------
+  // DELETE
   describe('remove', () => {
-    it('should delete a supervisor', async () => {
-      const result = { message: 'Deleted successfully' };
+    it('should call service.removeById with numeric id and user', async () => {
+      const response = { message: 'Supervisor deleted successfully' };
+      mockSupervisorsService.removeById.mockResolvedValueOnce(response);
 
-      mockSupervisorsService.removeByStoryId.mockResolvedValue(result);
+      const result = await controller.remove(1, req as any);
+      expect(mockSupervisorsService.removeById).toHaveBeenCalledWith(1, req.user);
+      expect(result).toEqual(response);
+    });
 
-      expect(await controller.remove('SUP-001', mockRequest)).toEqual(result);
-      expect(service.removeByStoryId).toHaveBeenCalledWith(
-        'SUP-001',
-        mockJwtUser,
-      );
+    it('should propagate NotFoundException when supervisor not found', async () => {
+      mockSupervisorsService.removeById.mockRejectedValueOnce(new NotFoundException());
+      await expect(controller.remove(999, req as any)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ---------------- ACTIVATE / DEACTIVATE ----------------
-  describe('companyActivateDeactivate', () => {
-    it('should toggle supervisor active status', async () => {
-      const result = { message: 'Status updated' };
+  // POST 
+  describe('activateDeactivate', () => {
+    it('should call service.companyActivateDeactivate with numeric id and user', async () => {
+      const response = { message: 'Supervisor deactivated successfully', status: false };
+      mockSupervisorsService.companyActivateDeactivate.mockResolvedValueOnce(response);
 
-      mockSupervisorsService.companyActivateDeactivate.mockResolvedValue(result);
-
-      expect(
-        await controller.companyActivateDeactivate('SUP-001', mockRequest),
-      ).toEqual(result);
-
-      expect(service.companyActivateDeactivate).toHaveBeenCalledWith(
-        'SUP-001',
-        mockJwtUser,
-      );
+      const result = await controller.activateDeactivate(1, req as any);
+      expect(mockSupervisorsService.companyActivateDeactivate).toHaveBeenCalledWith(1, req.user);
+      expect(result.status).toBe(false);
     });
   });
 });

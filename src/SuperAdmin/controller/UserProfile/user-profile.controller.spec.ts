@@ -1,58 +1,35 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserProfileController } from './user-profile.controller';
-import { NotFoundException, InternalServerErrorException } from '@nestjs/common';
 import { UserProfileService } from 'src/SuperAdmin/service/UserProfile/user-profile.service';
-import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { NotFoundException, InternalServerErrorException } from '@nestjs/common';
 
 describe('UserProfileController', () => {
   let controller: UserProfileController;
 
   const mockUserProfileService = {
-    findByStoryId: jest.fn(),
-  };
-
-  // Logged-in Company Admin
-  const companyAdminJwt = {
-    userId: 1,
-    email: 'admin@company.com',
-    role: 2,
-    role_name: 'Company Admin',
-    story_id: 'COMP-001',
-    Comp_Story_id: null,
-  };
-
-  // Logged-in Manager
-  const managerJwt = {
-    userId: 2,
-    email: 'manager@company.com',
-    role: 3,
-    role_name: 'Manager',
-    story_id: 'MANA-001',
-    Comp_Story_id: 'COMP-001',
+    findByUserId: jest.fn(),
   };
 
   const sampleProfile = {
     id: 1,
-    Story_id: 'COMP-001',
+    user_id: 10,
+    comp_id: 5,
     name: 'John Admin',
     email: 'admin@company.com',
     phone: '+1234567890',
-    Comp_Story_id: null,
-    role: 2,
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    created_at: new Date('2024-01-01'),
+    updated_at: new Date('2024-06-01'),
   };
+
+  function makeRequest(userId: number) {
+    return { user: { id: userId } };
+  }
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [UserProfileController],
-      providers: [
-        { provide: UserProfileService, useValue: mockUserProfileService },
-      ],
-    })
-      .overrideGuard(JwtAuthGuard)
-      .useValue({ canActivate: () => true })
-      .compile();
+      providers: [{ provide: UserProfileService, useValue: mockUserProfileService }],
+    }).compile();
 
     controller = module.get<UserProfileController>(UserProfileController);
     jest.clearAllMocks();
@@ -62,94 +39,76 @@ describe('UserProfileController', () => {
     expect(controller).toBeDefined();
   });
 
-  // ═══════════════════════════════════════════════════════════════
-  // GET /user-profile/me
-  // ═══════════════════════════════════════════════════════════════
+  // GET 
   describe('getMyProfile', () => {
-    it('should return profile data for authenticated Company Admin', async () => {
-      mockUserProfileService.findByStoryId.mockResolvedValueOnce(sampleProfile);
+    it('should return the authenticated user profile with success structure', async () => {
+      mockUserProfileService.findByUserId.mockResolvedValueOnce(sampleProfile);
 
-      const result = await controller.getMyProfile({ user: companyAdminJwt });
+      const result = await controller.getMyProfile(makeRequest(10) as any);
 
       expect(result.success).toBe(true);
       expect(result.statusCode).toBe(200);
-      expect(result.data.storyId).toBe('COMP-001');
+      expect(result.message).toBe('Profile fetched successfully');
+      expect(result.data.user_id).toBe(10);
       expect(result.data.name).toBe('John Admin');
       expect(result.data.email).toBe('admin@company.com');
-      expect(result.data.role).toBe(2);
-      expect(result.data.compStoryId).toBeNull();
     });
 
-    it('should return profile data for authenticated Manager', async () => {
-      const managerProfile = {
-        ...sampleProfile,
-        Story_id: 'MANA-001',
-        name: 'Jane Manager',
-        email: 'manager@company.com',
-        Comp_Story_id: 'COMP-001',
-        role: 3,
-      };
-      mockUserProfileService.findByStoryId.mockResolvedValueOnce(managerProfile);
+    it('should call findByUserId with the id from the JWT user', async () => {
+      mockUserProfileService.findByUserId.mockResolvedValueOnce(sampleProfile);
 
-      const result = await controller.getMyProfile({ user: managerJwt });
+      await controller.getMyProfile(makeRequest(10) as any);
 
-      expect(result.data.storyId).toBe('MANA-001');
-      expect(result.data.role).toBe(3);
-      expect(result.data.compStoryId).toBe('COMP-001');
+      expect(mockUserProfileService.findByUserId).toHaveBeenCalledWith(10);
     });
 
-    it('should use story_id from JWT to look up the profile', async () => {
-      mockUserProfileService.findByStoryId.mockResolvedValueOnce(sampleProfile);
+    it('should resolve user_id from req.user.id', async () => {
+      mockUserProfileService.findByUserId.mockResolvedValueOnce(sampleProfile);
+      const req = { user: { id: 42 } };
 
-      await controller.getMyProfile({ user: companyAdminJwt });
-
-      expect(mockUserProfileService.findByStoryId).toHaveBeenCalledWith('COMP-001');
+      await controller.getMyProfile(req as any);
+      expect(mockUserProfileService.findByUserId).toHaveBeenCalledWith(42);
     });
 
-    it('should return null for phone when phone is not set', async () => {
-      const profileNoPhone = { ...sampleProfile, phone: null };
-      mockUserProfileService.findByStoryId.mockResolvedValueOnce(profileNoPhone);
+    it('should resolve user_id from req.user.user_id as fallback', async () => {
+      mockUserProfileService.findByUserId.mockResolvedValueOnce(sampleProfile);
+      const req = { user: { user_id: 55 } };   // id is undefined
 
-      const result = await controller.getMyProfile({ user: companyAdminJwt });
+      await controller.getMyProfile(req as any);
+      expect(mockUserProfileService.findByUserId).toHaveBeenCalledWith(55);
+    });
 
+    it('should return null for optional fields (comp_id, phone) when not set', async () => {
+      const profileNoPhone = { ...sampleProfile, comp_id: null, phone: null };
+      mockUserProfileService.findByUserId.mockResolvedValueOnce(profileNoPhone);
+
+      const result = await controller.getMyProfile(makeRequest(10) as any);
+      expect(result.data.comp_id).toBeNull();
       expect(result.data.phone).toBeNull();
     });
 
-    it('should throw NotFoundException when profile does not exist for the user', async () => {
-      mockUserProfileService.findByStoryId.mockRejectedValueOnce(
-        new NotFoundException('Profile not found'),
-      );
+    it('should include created_at and updated_at in the response', async () => {
+      mockUserProfileService.findByUserId.mockResolvedValueOnce(sampleProfile);
 
-      await expect(
-        controller.getMyProfile({ user: companyAdminJwt }),
-      ).rejects.toThrow(NotFoundException);
+      const result = await controller.getMyProfile(makeRequest(10) as any);
+      expect(result.data.created_at).toEqual(sampleProfile.created_at);
+      expect(result.data.updated_at).toEqual(sampleProfile.updated_at);
     });
 
-    it('should throw InternalServerErrorException on unexpected service errors', async () => {
-      mockUserProfileService.findByStoryId.mockRejectedValueOnce(
-        new Error('DB connection lost'),
+    it('should throw NotFoundException when profile is not found', async () => {
+      mockUserProfileService.findByUserId.mockRejectedValueOnce(
+        new NotFoundException('User profile not found for user_id: 10'),
       );
 
-      await expect(
-        controller.getMyProfile({ user: companyAdminJwt }),
-      ).rejects.toThrow(InternalServerErrorException);
+      await expect(controller.getMyProfile(makeRequest(10) as any)).rejects.toThrow(NotFoundException);
     });
 
-    it('should shape the response with only expected fields (no internal DB ids leaked)', async () => {
-      mockUserProfileService.findByStoryId.mockResolvedValueOnce(sampleProfile);
+    it('should throw InternalServerErrorException for unexpected errors', async () => {
+      mockUserProfileService.findByUserId.mockRejectedValueOnce(new Error('DB timeout'));
 
-      const result = await controller.getMyProfile({ user: companyAdminJwt });
-
-      // Confirm the shape has exactly what we expose
-      expect(result.data).toHaveProperty('storyId');
-      expect(result.data).toHaveProperty('name');
-      expect(result.data).toHaveProperty('email');
-      expect(result.data).toHaveProperty('phone');
-      expect(result.data).toHaveProperty('role');
-      expect(result.data).toHaveProperty('compStoryId');
-
-      // Internal DB id should NOT be in the response
-      expect(result.data).not.toHaveProperty('id');
+      await expect(controller.getMyProfile(makeRequest(10) as any)).rejects.toThrow(
+        InternalServerErrorException,
+      );
     });
   });
 });

@@ -6,9 +6,10 @@ import { User } from 'src/SuperAdmin/entity/user.entity';
 import { MailgunService } from 'src/mailgun/mailgun.service';
 import { UserProfileModule } from '../../UserProfile/user-profile.module';
 import { Supervisor } from 'src/SuperAdmin/entity/supervisor.entity';
+import { UserProfile } from 'src/SuperAdmin/entity/user-profile.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User, Supervisor]), UserProfileModule],
+  imports: [TypeOrmModule.forFeature([User, Supervisor, UserProfile]), UserProfileModule],
   controllers: [SupervisorsController],
   providers: [SupervisorsService, MailgunService],
   exports: [SupervisorsService]
