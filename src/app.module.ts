@@ -18,6 +18,11 @@ import { CommonModule } from './common/common.module';
 import { InventoryModule } from './SuperAdmin/module/Company/Inventory/inventory.module';
 import { CategoryModule } from './SuperAdmin/module/Company/Category/category.module';
 import { UserProfileModule } from './SuperAdmin/module/UserProfile/user-profile.module';
+import { UnitsModule } from './SuperAdmin/module/Company/Units/units.module';
+import { CustomersModule } from './SuperAdmin/module/Company/Customers/customers.module';
+import { JobsModule } from './SuperAdmin/module/Company/Jobs/jobs.module';
+import { SorModule } from './SuperAdmin/module/Company/Sor/sor.module';
+import { SorTemplateModule } from './SuperAdmin/module/Company/SorTemplate/sor-template.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -44,7 +49,12 @@ import { UserProfileModule } from './SuperAdmin/module/UserProfile/user-profile.
     UsersListModule,
     CategoryModule,
     InventoryModule,
-    UserProfileModule
+    UserProfileModule,
+    UnitsModule,
+    CustomersModule,
+    JobsModule,
+    SorModule,
+    SorTemplateModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,0 +1,744 @@
+{
+  "info": {
+    "name": "ZERO Node BE - Full API Collection",
+    "description": "Comprehensive Postman collection for all currently exposed APIs in zero_node_be. Includes predefined request bodies, auth token automation, and dynamic ID chaining.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.environment.get('timestamp')) {",
+          "  pm.environment.set('timestamp', Date.now().toString());",
+          "}",
+          "if (!pm.environment.get('baseUrl')) {",
+          "  pm.environment.set('baseUrl', 'http://localhost:4000');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "token", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "timestamp", "value": "" },
+    { "key": "companyId", "value": "1" },
+    { "key": "managerId", "value": "1" },
+    { "key": "supervisorId", "value": "1" },
+    { "key": "categoryId", "value": "1" },
+    { "key": "inventoryId", "value": "1" },
+    { "key": "unitId", "value": "1" },
+    { "key": "customerId", "value": "1" },
+    { "key": "jobId", "value": "1" },
+    { "key": "sorId", "value": "1" },
+    { "key": "sorSectionId", "value": "1" },
+    { "key": "sorSubsectionId", "value": "1" },
+    { "key": "templateId", "value": "1" },
+    { "key": "templateSectionId", "value": "1" },
+    { "key": "templateRowId", "value": "1" },
+    { "key": "authEmail", "value": "companyadmin@test.com" },
+    { "key": "authPassword", "value": "Admin@123" },
+    { "key": "superAdminEmail", "value": "admin@system.com" },
+    { "key": "superAdminPassword", "value": "Admin@123" },
+    { "key": "resetToken", "value": "replace-reset-token" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/", "host": ["{{baseUrl}}"], "path": [""] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "POST /auth/login (Company Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login success', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "if (json && json.access_token) pm.environment.set('token', json.access_token);",
+                  "const setCookie = pm.response.headers.get('set-cookie');",
+                  "if (setCookie) {",
+                  "  const match = setCookie.match(/refresh_token=([^;]+)/);",
+                  "  if (match && match[1]) pm.environment.set('refreshToken', match[1]);",
+                  "}",
+                  "pm.environment.set('timestamp', Date.now().toString());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{authEmail}}\",\n  \"password\": \"{{authPassword}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "POST /auth/login (Super Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login success', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "if (json && json.access_token) pm.environment.set('token', json.access_token);",
+                  "const setCookie = pm.response.headers.get('set-cookie');",
+                  "if (setCookie) {",
+                  "  const match = setCookie.match(/refresh_token=([^;]+)/);",
+                  "  if (match && match[1]) pm.environment.set('refreshToken', match[1]);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "POST /auth/refresh",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "refresh_token={{refreshToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/auth/refresh", "host": ["{{baseUrl}}"], "path": ["auth", "refresh"] }
+          }
+        },
+        {
+          "name": "POST /auth/logout",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "refresh_token={{refreshToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/auth/logout", "host": ["{{baseUrl}}"], "path": ["auth", "logout"] }
+          }
+        },
+        {
+          "name": "GET /auth/dashboard",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/auth/dashboard", "host": ["{{baseUrl}}"], "path": ["auth", "dashboard"] }
+          }
+        },
+        {
+          "name": "POST /auth/forgot-password",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{authEmail}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/forgot-password", "host": ["{{baseUrl}}"], "path": ["auth", "forgot-password"] }
+          }
+        },
+        {
+          "name": "POST /auth/reset-password",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"newPassword\": \"Admin@123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/reset-password", "host": ["{{baseUrl}}"], "path": ["auth", "reset-password"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Profile",
+      "item": [
+        {
+          "name": "GET /user-profile/me",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/user-profile/me", "host": ["{{baseUrl}}"], "path": ["user-profile", "me"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Company (Super User)",
+      "item": [
+        {
+          "name": "POST /company/create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const json = pm.response.json();",
+                  "  const id = json?.data?.id || json?.id || json?.data?.company?.id;",
+                  "  if (id) pm.environment.set('companyId', id.toString());",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company_name\": \"Company {{timestamp}}\",\n  \"contact_first_name\": \"John\",\n  \"contact_last_name\": \"Doe\",\n  \"contact_email\": \"company{{timestamp}}@test.com\",\n  \"contact_phone\": \"9876543210\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/company/create", "host": ["{{baseUrl}}"], "path": ["company", "create"] }
+          }
+        },
+        { "name": "GET /company/all", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/company/all", "host": ["{{baseUrl}}"], "path": ["company", "all"] } } },
+        { "name": "GET /company/deleted", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/company/deleted", "host": ["{{baseUrl}}"], "path": ["company", "deleted"] } } },
+        { "name": "GET /company/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/company/{{companyId}}", "host": ["{{baseUrl}}"], "path": ["company", "{{companyId}}"] } } },
+        {
+          "name": "PATCH /company/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company_name\": \"Company {{timestamp}} Updated\",\n  \"contact_first_name\": \"John\",\n  \"contact_last_name\": \"Updated\",\n  \"contact_phone\": \"9999999999\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/company/{{companyId}}", "host": ["{{baseUrl}}"], "path": ["company", "{{companyId}}"] }
+          }
+        },
+        { "name": "DELETE /company/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/company/{{companyId}}", "host": ["{{baseUrl}}"], "path": ["company", "{{companyId}}"] } } },
+        {
+          "name": "POST /company/:id/password-reset",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"Admin@123\",\n  \"confirmPassword\": \"Admin@123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/company/{{companyId}}/password-reset", "host": ["{{baseUrl}}"], "path": ["company", "{{companyId}}", "password-reset"] }
+          }
+        },
+        { "name": "POST /company/:id/status", "request": { "method": "POST", "url": { "raw": "{{baseUrl}}/company/{{companyId}}/status", "host": ["{{baseUrl}}"], "path": ["company", "{{companyId}}", "status"] } } },
+        { "name": "GET /company/dashboard", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/company/dashboard", "host": ["{{baseUrl}}"], "path": ["company", "dashboard"] } } }
+      ]
+    },
+    {
+      "name": "Users List",
+      "item": [
+        {
+          "name": "GET /users/list",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/list?type=all&status=active&sortBy=created_at&sortOrder=desc&page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "list"],
+              "query": [
+                { "key": "type", "value": "all" },
+                { "key": "status", "value": "active" },
+                { "key": "sortBy", "value": "created_at" },
+                { "key": "sortOrder", "value": "desc" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /users/archive",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"id\": {{managerId}}\n}" },
+            "url": { "raw": "{{baseUrl}}/users/archive", "host": ["{{baseUrl}}"], "path": ["users", "archive"] }
+          }
+        },
+        {
+          "name": "POST /users/unarchive",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"id\": {{managerId}}\n}" },
+            "url": { "raw": "{{baseUrl}}/users/unarchive", "host": ["{{baseUrl}}"], "path": ["users", "unarchive"] }
+          }
+        },
+        {
+          "name": "GET /users/status",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/status?id={{managerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "status"],
+              "query": [{ "key": "id", "value": "{{managerId}}" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Managers",
+      "item": [
+        {
+          "name": "POST /managers/create",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('managerId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Manager\",\n  \"lastName\": \"{{timestamp}}\",\n  \"email\": \"manager{{timestamp}}@test.com\",\n  \"phone\": \"9876543210\"\n}" },
+            "url": { "raw": "{{baseUrl}}/managers/create", "host": ["{{baseUrl}}"], "path": ["managers", "create"] }
+          }
+        },
+        { "name": "GET /managers/all", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/managers/all", "host": ["{{baseUrl}}"], "path": ["managers", "all"] } } },
+        { "name": "GET /managers/get/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/managers/get/{{managerId}}", "host": ["{{baseUrl}}"], "path": ["managers", "get", "{{managerId}}"] } } },
+        {
+          "name": "PATCH /managers/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"ManagerUpdated\",\n  \"phone\": \"9999999999\"\n}" },
+            "url": { "raw": "{{baseUrl}}/managers/update/{{managerId}}", "host": ["{{baseUrl}}"], "path": ["managers", "update", "{{managerId}}"] }
+          }
+        },
+        { "name": "POST /managers/status/:id", "request": { "method": "POST", "url": { "raw": "{{baseUrl}}/managers/status/{{managerId}}", "host": ["{{baseUrl}}"], "path": ["managers", "status", "{{managerId}}"] } } },
+        { "name": "DELETE /managers/delete/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/managers/delete/{{managerId}}", "host": ["{{baseUrl}}"], "path": ["managers", "delete", "{{managerId}}"] } } }
+      ]
+    },
+    {
+      "name": "Supervisors",
+      "item": [
+        {
+          "name": "POST /supervisors/create",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('supervisorId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Supervisor\",\n  \"lastName\": \"{{timestamp}}\",\n  \"email\": \"supervisor{{timestamp}}@test.com\",\n  \"phone\": \"9876543210\"\n}" },
+            "url": { "raw": "{{baseUrl}}/supervisors/create", "host": ["{{baseUrl}}"], "path": ["supervisors", "create"] }
+          }
+        },
+        { "name": "GET /supervisors/all", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/supervisors/all", "host": ["{{baseUrl}}"], "path": ["supervisors", "all"] } } },
+        { "name": "GET /supervisors/get/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/supervisors/get/{{supervisorId}}", "host": ["{{baseUrl}}"], "path": ["supervisors", "get", "{{supervisorId}}"] } } },
+        {
+          "name": "PATCH /supervisors/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"SupervisorUpdated\",\n  \"phone\": \"9999999999\"\n}" },
+            "url": { "raw": "{{baseUrl}}/supervisors/update/{{supervisorId}}", "host": ["{{baseUrl}}"], "path": ["supervisors", "update", "{{supervisorId}}"] }
+          }
+        },
+        { "name": "POST /supervisors/status/:id", "request": { "method": "POST", "url": { "raw": "{{baseUrl}}/supervisors/status/{{supervisorId}}", "host": ["{{baseUrl}}"], "path": ["supervisors", "status", "{{supervisorId}}"] } } },
+        { "name": "DELETE /supervisors/delete/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/supervisors/delete/{{supervisorId}}", "host": ["{{baseUrl}}"], "path": ["supervisors", "delete", "{{supervisorId}}"] } } }
+      ]
+    },
+    {
+      "name": "Category",
+      "item": [
+        {
+          "name": "POST /category",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('categoryId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Category {{timestamp}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/category", "host": ["{{baseUrl}}"], "path": ["category"] }
+          }
+        },
+        { "name": "GET /category", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/category", "host": ["{{baseUrl}}"], "path": ["category"] } } },
+        { "name": "GET /category/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/category/{{categoryId}}", "host": ["{{baseUrl}}"], "path": ["category", "{{categoryId}}"] } } },
+        {
+          "name": "PATCH /category/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Category {{timestamp}} Updated\"\n}" },
+            "url": { "raw": "{{baseUrl}}/category/{{categoryId}}", "host": ["{{baseUrl}}"], "path": ["category", "{{categoryId}}"] }
+          }
+        },
+        { "name": "DELETE /category/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/category/{{categoryId}}", "host": ["{{baseUrl}}"], "path": ["category", "{{categoryId}}"] } } }
+      ]
+    },
+    {
+      "name": "Inventory",
+      "item": [
+        {
+          "name": "POST /inventory",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('inventoryId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Category {{timestamp}}\",\n  \"description\": \"Inventory item {{timestamp}}\",\n  \"unit\": \"pcs\",\n  \"price\": 12.5,\n  \"is_mobile_preload\": false\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/inventory", "host": ["{{baseUrl}}"], "path": ["inventory"] }
+          }
+        },
+        {
+          "name": "GET /inventory",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/inventory?page=1&limit=10&search=&status=active&sort_by=created_at&sort_order=DESC",
+              "host": ["{{baseUrl}}"],
+              "path": ["inventory"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "status", "value": "active" },
+                { "key": "sort_by", "value": "created_at" },
+                { "key": "sort_order", "value": "DESC" }
+              ]
+            }
+          }
+        },
+        { "name": "GET /inventory/mobile/preloaded", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/inventory/mobile/preloaded", "host": ["{{baseUrl}}"], "path": ["inventory", "mobile", "preloaded"] } } },
+        {
+          "name": "GET /inventory/logs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/inventory/logs?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["inventory", "logs"],
+              "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "10" }]
+            }
+          }
+        },
+        { "name": "GET /inventory/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/inventory/{{inventoryId}}", "host": ["{{baseUrl}}"], "path": ["inventory", "{{inventoryId}}"] } } },
+        {
+          "name": "PATCH /inventory/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"description\": \"Inventory item {{timestamp}} updated\",\n  \"price\": 15.75\n}" },
+            "url": { "raw": "{{baseUrl}}/inventory/{{inventoryId}}", "host": ["{{baseUrl}}"], "path": ["inventory", "{{inventoryId}}"] }
+          }
+        },
+        { "name": "DELETE /inventory/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/inventory/{{inventoryId}}", "host": ["{{baseUrl}}"], "path": ["inventory", "{{inventoryId}}"] } } },
+        { "name": "POST /inventory/:id/toggle-mobile", "request": { "method": "POST", "url": { "raw": "{{baseUrl}}/inventory/{{inventoryId}}/toggle-mobile", "host": ["{{baseUrl}}"], "path": ["inventory", "{{inventoryId}}", "toggle-mobile"] } } },
+        {
+          "name": "POST /inventory/import/validate (form-data file)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/inventory/import/validate", "host": ["{{baseUrl}}"], "path": ["inventory", "import", "validate"] }
+          }
+        },
+        {
+          "name": "POST /inventory/import",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rows\": [\n    {\n      \"rowNumber\": 2,\n      \"part_number\": \"PART-{{timestamp}}\",\n      \"category\": \"Category {{timestamp}}\",\n      \"description\": \"CSV imported row\",\n      \"unit\": \"pcs\",\n      \"price\": 25.5\n    }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/inventory/import", "host": ["{{baseUrl}}"], "path": ["inventory", "import"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Units",
+      "item": [
+        {
+          "name": "POST /units",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('unitId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Unit-{{timestamp}}\",\n  \"status\": true\n}" },
+            "url": { "raw": "{{baseUrl}}/units", "host": ["{{baseUrl}}"], "path": ["units"] }
+          }
+        },
+        { "name": "GET /units", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/units?page=1&limit=10&search=Unit-", "host": ["{{baseUrl}}"], "path": ["units"], "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "10" }, { "key": "search", "value": "Unit-" }] } } },
+        { "name": "GET /units/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["units", "{{unitId}}"] } } },
+        {
+          "name": "PATCH /units/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Unit-{{timestamp}}-upd\"\n}" },
+            "url": { "raw": "{{baseUrl}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["units", "{{unitId}}"] }
+          }
+        },
+        { "name": "DELETE /units/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["units", "{{unitId}}"] } } }
+      ]
+    },
+    {
+      "name": "Customers",
+      "item": [
+        {
+          "name": "POST /customers",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('customerId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"business_name\": \"Biz-{{timestamp}}\",\n  \"name\": \"Customer {{timestamp}}\",\n  \"email\": \"cust{{timestamp}}@test.com\",\n  \"phone\": \"9876543210\",\n  \"site_address\": \"Test Site Address {{timestamp}}\",\n  \"site_same\": false,\n  \"site_name\": \"Site Person\",\n  \"site_phone\": \"9876543211\",\n  \"site_email\": \"site{{timestamp}}@test.com\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/customers", "host": ["{{baseUrl}}"], "path": ["customers"] }
+          }
+        },
+        { "name": "GET /customers", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/customers?page=1&limit=10&search=Biz-", "host": ["{{baseUrl}}"], "path": ["customers"], "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "10" }, { "key": "search", "value": "Biz-" }] } } },
+        { "name": "GET /customers/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["customers", "{{customerId}}"] } } },
+        {
+          "name": "PATCH /customers/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Customer Updated {{timestamp}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["customers", "{{customerId}}"] }
+          }
+        },
+        { "name": "DELETE /customers/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["customers", "{{customerId}}"] } } },
+        {
+          "name": "GET /customers/:id/jobs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/customers/{{customerId}}/jobs?page=1&limit=10&tab=open",
+              "host": ["{{baseUrl}}"],
+              "path": ["customers", "{{customerId}}", "jobs"],
+              "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "10" }, { "key": "tab", "value": "open" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "POST /jobs",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('jobId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": {{customerId}},\n  \"aroflo_no\": \"ARO-{{timestamp}}\",\n  \"aroflow_url\": \"https://example.com/jobs/{{timestamp}}\",\n  \"category\": \"Civil\",\n  \"type\": \"Fixed\",\n  \"manager_id\": {{managerId}},\n  \"scope\": \"Scope {{timestamp}}\",\n  \"overtime\": 8,\n  \"est_boq\": true,\n  \"site_id_same\": false,\n  \"site_name\": \"Site Contact\",\n  \"site_phone\": \"9876543211\",\n  \"site_email\": \"sitejob{{timestamp}}@test.com\",\n  \"site_address\": \"Job Site Address {{timestamp}}\",\n  \"start_date\": \"2026-03-01T00:00:00.000Z\",\n  \"end_date\": \"2026-03-10T00:00:00.000Z\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/jobs", "host": ["{{baseUrl}}"], "path": ["jobs"] }
+          }
+        },
+        {
+          "name": "GET /jobs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/jobs?page=1&limit=10&search=ARO-&tab=open&sort_by=created_at&sort_order=DESC",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "search", "value": "ARO-" },
+                { "key": "tab", "value": "open" },
+                { "key": "sort_by", "value": "created_at" },
+                { "key": "sort_order", "value": "DESC" }
+              ]
+            }
+          }
+        },
+        { "name": "GET /jobs/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/jobs/{{jobId}}", "host": ["{{baseUrl}}"], "path": ["jobs", "{{jobId}}"] } } },
+        {
+          "name": "PATCH /jobs/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"scope\": \"Updated scope {{timestamp}}\",\n  \"overtime\": 10\n}" },
+            "url": { "raw": "{{baseUrl}}/jobs/{{jobId}}", "host": ["{{baseUrl}}"], "path": ["jobs", "{{jobId}}"] }
+          }
+        },
+        { "name": "DELETE /jobs/:id (Archive)", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/jobs/{{jobId}}", "host": ["{{baseUrl}}"], "path": ["jobs", "{{jobId}}"] } } },
+        {
+          "name": "POST /jobs/:id/supervisors",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"supervisor_ids\": [{{supervisorId}}]\n}" },
+            "url": { "raw": "{{baseUrl}}/jobs/{{jobId}}/supervisors", "host": ["{{baseUrl}}"], "path": ["jobs", "{{jobId}}", "supervisors"] }
+          }
+        },
+        {
+          "name": "POST /jobs/:id/customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"customer_id\": {{customerId}}\n}" },
+            "url": { "raw": "{{baseUrl}}/jobs/{{jobId}}/customer", "host": ["{{baseUrl}}"], "path": ["jobs", "{{jobId}}", "customer"] }
+          }
+        },
+        { "name": "GET /jobs/:id/logs", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/jobs/{{jobId}}/logs", "host": ["{{baseUrl}}"], "path": ["jobs", "{{jobId}}", "logs"] } } }
+      ]
+    },
+    {
+      "name": "SOR",
+      "item": [
+        {
+          "name": "POST /sor",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('sorId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"job_id\": {{jobId}},\n  \"quote_date\": \"2026-03-02\",\n  \"disclaimer\": \"Test disclaimer\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor", "host": ["{{baseUrl}}"], "path": ["sor"] }
+          }
+        },
+        { "name": "GET /sor", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/sor?page=1&limit=10&job_id={{jobId}}", "host": ["{{baseUrl}}"], "path": ["sor"], "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "10" }, { "key": "job_id", "value": "{{jobId}}" }] } } },
+        { "name": "GET /sor/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/sor/{{sorId}}", "host": ["{{baseUrl}}"], "path": ["sor", "{{sorId}}"] } } },
+        {
+          "name": "PATCH /sor/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"disclaimer\": \"Updated disclaimer\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor/{{sorId}}", "host": ["{{baseUrl}}"], "path": ["sor", "{{sorId}}"] }
+          }
+        },
+        { "name": "DELETE /sor/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/sor/{{sorId}}", "host": ["{{baseUrl}}"], "path": ["sor", "{{sorId}}"] } } },
+        {
+          "name": "POST /sor/sections",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('sorSectionId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"sor_id\": {{sorId}},\n  \"title\": \"Section 1\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor/sections", "host": ["{{baseUrl}}"], "path": ["sor", "sections"] }
+          }
+        },
+        {
+          "name": "POST /sor/subsections",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('sorSubsectionId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"section_id\": {{sorSectionId}},\n  \"title\": \"Sub 1\",\n  \"description\": \"Sub desc\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor/subsections", "host": ["{{baseUrl}}"], "path": ["sor", "subsections"] }
+          }
+        },
+        {
+          "name": "POST /sor/items",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"subsec_id\": {{sorSubsectionId}},\n  \"item_code\": \"ITM-{{timestamp}}\",\n  \"notes\": \"notes\",\n  \"price\": 120.5,\n  \"unit_id\": {{unitId}}\n}" },
+            "url": { "raw": "{{baseUrl}}/sor/items", "host": ["{{baseUrl}}"], "path": ["sor", "items"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "SOR Templates",
+      "item": [
+        {
+          "name": "POST /sor-templates",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('templateId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Template-{{timestamp}}\",\n  \"status\": \"Standard\",\n  \"disclaimer\": \"Template disclaimer\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor-templates", "host": ["{{baseUrl}}"], "path": ["sor-templates"] }
+          }
+        },
+        { "name": "GET /sor-templates", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/sor-templates", "host": ["{{baseUrl}}"], "path": ["sor-templates"] } } },
+        { "name": "GET /sor-templates/:id", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/sor-templates/{{templateId}}", "host": ["{{baseUrl}}"], "path": ["sor-templates", "{{templateId}}"] } } },
+        {
+          "name": "PATCH /sor-templates/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"disclaimer\": \"Updated template disclaimer\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor-templates/{{templateId}}", "host": ["{{baseUrl}}"], "path": ["sor-templates", "{{templateId}}"] }
+          }
+        },
+        { "name": "DELETE /sor-templates/:id", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/sor-templates/{{templateId}}", "host": ["{{baseUrl}}"], "path": ["sor-templates", "{{templateId}}"] } } },
+        {
+          "name": "POST /sor-templates/sections",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('templateSectionId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"template_id\": {{templateId}},\n  \"section_name\": \"Template Section 1\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor-templates/sections", "host": ["{{baseUrl}}"], "path": ["sor-templates", "sections"] }
+          }
+        },
+        {
+          "name": "POST /sor-templates/rows",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["try { const j = pm.response.json(); const id = j?.data?.id || j?.id; if (id) pm.environment.set('templateRowId', id.toString()); } catch(e) {}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"section_id\": {{templateSectionId}},\n  \"title\": \"Row 1\",\n  \"description\": \"Row desc\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sor-templates/rows", "host": ["{{baseUrl}}"], "path": ["sor-templates", "rows"] }
+          }
+        },
+        {
+          "name": "POST /sor-templates/row-items",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"row_id\": {{templateRowId}},\n  \"item_code\": \"TITM-{{timestamp}}\",\n  \"notes\": \"row item notes\",\n  \"price\": 55.75,\n  \"unit_id\": {{unitId}}\n}" },
+            "url": { "raw": "{{baseUrl}}/sor-templates/row-items", "host": ["{{baseUrl}}"], "path": ["sor-templates", "row-items"] }
+          }
+        }
+      ]
+    }
+  ]
+}
